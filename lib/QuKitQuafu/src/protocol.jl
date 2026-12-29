@@ -5,7 +5,22 @@ const RETRYABLE_SUBMIT_KEYWORDS = (
     "429", "502", "503", "504", "empty", "verify",
 )
 
-const DETERMINISTIC_ERROR_KEYWORDS = ("mismatch",)
+const DETERMINISTIC_ERROR_KEYWORDS = (
+    "mismatch",
+    "syntax",
+    "parse error",
+    "invalid qasm",
+    "invalid circuit",
+    "invalid qubit",
+    "invalid parameter",
+    "unsupported gate",
+    "unsupported instruction",
+    "unknown gate",
+    "out of range",
+    "qubit index",
+    "exceeds",
+    "duplicate",
+)
 
 const TERMINAL_TASK_STATUSES = Set(["Finished", "Failed", "Cancelled", "Canceled"])
 

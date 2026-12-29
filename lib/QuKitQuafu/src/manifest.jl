@@ -261,6 +261,29 @@ function manifest_record_done!(store::ManifestStore, task_key::AbstractString,
     norm
 end
 
+"""Record a terminal collection failure without overwriting an already-done entry."""
+function manifest_record_failed!(store::ManifestStore, task_key::AbstractString,
+                                 err_msg::AbstractString; deterministic::Bool=false)
+    lock(store.lock) do
+        tasks = store.data["tasks"]
+        entry = get!(tasks, String(task_key)) do
+            Dict{String,Any}(
+                "tid" => nothing,
+                "history" => Any[],
+                "shots" => nothing,
+                "qasm_sha256" => nothing,
+            )
+        end
+        get(entry, "status", nothing) == "done" && return nothing
+        entry["status"] = "failed"
+        entry["error"] = String(err_msg)
+        entry["deterministic"] = deterministic
+        entry["updated_at"] = _manifest_now_str()
+        _save_locked!(store)
+    end
+    nothing
+end
+
 """Return `(task_key, tid)` pairs currently in `"submitted"` state for recovery."""
 function pending_tids(store::ManifestStore)::Vector{Tuple{String,Int64}}
     lock(store.lock) do

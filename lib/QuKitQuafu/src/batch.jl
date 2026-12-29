@@ -13,6 +13,7 @@ mutable struct _CollectState
     resubmitting::Bool
     on_done::Any
     on_resubmit::Any
+    on_failed::Any
 end
 
 function _validate_measured_circuit(c::Circuit)
@@ -39,7 +40,8 @@ end
 """
     collect_tasks(b::QuafuBackend, items; sweep_interval=b.options.sweep_interval,
                   query_limit=b.options.query_limit, use_query=true,
-                  manifest=b.manifest) -> Dict{String,Dict{String,Int}}
+                  manifest=b.manifest, fail_fast=true,
+                  on_failed=nothing, failures=nothing) -> Dict{String,Dict{String,Int}}
 
 Batch-collect submitted Quafu tasks without head-of-line blocking:
 - Queries `Submitted,Running` active task IDs per chip (when `use_query=true`) and only
@@ -50,7 +52,13 @@ Batch-collect submitted Quafu tasks without head-of-line blocking:
 - Probes `/task/status/{tid}` every `empty_status_check_every` consecutive empty `{}`
   responses and resubmits only when status is confirmed terminal.
 - Runs resubmits in background `@async` tasks so other completed tasks collect immediately.
-- Fails fast on `QuafuDeterministicError`, exhausted `max_resubmits`, or `poll_timeout`.
+- When `fail_fast=true` (default), fails fast on `QuafuDeterministicError`, exhausted
+  `max_resubmits`, or `poll_timeout`.
+- When `fail_fast=false`, isolates per-task failures (`QuafuDeterministicError`,
+  `QuafuTaskError`, `QuafuProtocolError`, `QuafuRejectedError`), records them in
+  `failures` (if provided) and `manifest` (if provided), invokes `on_failed(key, err)`
+  callbacks, and continues collecting all remaining tasks. Authentication errors
+  (`QuafuAuthError`) still fail fast.
 
 Each element of `items` may be a `NamedTuple` or `AbstractDict` with keys:
 - `key` (required): unique task identifier
@@ -61,12 +69,16 @@ Each element of `items` may be a `NamedTuple` or `AbstractDict` with keys:
 - `name` (optional, defaults to `key`)
 - `on_done` (optional): `cb(key, counts)`
 - `on_resubmit` (optional): `cb(key, new_tid)`
+- `on_failed` (optional): `cb(key, err)`
 """
 function collect_tasks(b::QuafuBackend, items;
                        sweep_interval::Real=b.options.sweep_interval,
                        query_limit::Integer=b.options.query_limit,
                        use_query::Bool=true,
-                       manifest::Union{ManifestStore,Nothing}=b.manifest)
+                       manifest::Union{ManifestStore,Nothing}=b.manifest,
+                       fail_fast::Bool=true,
+                       on_failed=nothing,
+                       failures::Union{Dict{String,Exception},Nothing}=nothing)
     isempty(items) && return Dict{String,Dict{String,Int}}()
     now_t = time()
     states = Dict{String,_CollectState}()
@@ -80,14 +92,16 @@ function collect_tasks(b::QuafuBackend, items;
         name = String(getval(:name, key))
         on_done = getval(:on_done, nothing)
         on_resubmit = getval(:on_resubmit, nothing)
+        item_on_failed = getval(:on_failed, nothing)
         qhash = isempty(qasm) ? "" : qasm_digest(qasm)
         states[key] = _CollectState(
             key, tid, chip, qasm, qhash, shots, name,
-            Int64[tid], 0, 0, now_t, false, on_done, on_resubmit,
+            Int64[tid], 0, 0, now_t, false, on_done, on_resubmit, item_on_failed,
         )
     end
 
     done_results = Dict{String,Dict{String,Int}}()
+    failed_results = Dict{String,Exception}()
     state_lock = ReentrantLock()
     resub_tasks = Task[]
     first_error = Ref{Any}(nothing)
@@ -103,23 +117,47 @@ function collect_tasks(b::QuafuBackend, items;
         abort_flag[] = true
     end
 
+    function record_task_failure!(st::_CollectState, err::Exception)
+        if fail_fast || err isa QuafuAuthError
+            set_error!(err)
+            return nothing
+        end
+        already = lock(state_lock) do
+            if haskey(done_results, st.key) || haskey(failed_results, st.key)
+                true
+            else
+                failed_results[st.key] = err
+                failures !== nothing && (failures[st.key] = err)
+                false
+            end
+        end
+        already && return nothing
+        if manifest !== nothing
+            manifest_record_failed!(manifest, st.key, sprint(showerror, err);
+                                    deterministic=(err isa QuafuDeterministicError))
+        end
+        st.on_failed !== nothing && st.on_failed(st.key, err)
+        on_failed !== nothing && on_failed(st.key, err)
+        nothing
+    end
+
     function schedule_resubmit!(st::_CollectState, err_msg)
         if is_deterministic_error(err_msg)
-            set_error!(QuafuDeterministicError(
+            record_task_failure!(st, QuafuDeterministicError(
                 "task $(st.name) (tids=$(st.tried_tids)) failed deterministically: $err_msg";
                 tid=st.tid, payload=err_msg,
             ))
             return nothing
         end
         if isempty(st.qasm) || st.shots <= 0
-            set_error!(QuafuTaskError(
+            record_task_failure!(st, QuafuTaskError(
                 "task $(st.name) (tids=$(st.tried_tids)) failed and cannot resubmit without qasm/shots: $err_msg";
                 tid=st.tid, payload=err_msg,
             ))
             return nothing
         end
         if st.resubmits >= opts.max_resubmits
-            set_error!(QuafuTaskError(
+            record_task_failure!(st, QuafuTaskError(
                 "task $(st.name) exhausted max_resubmits=$(opts.max_resubmits) (tids=$(st.tried_tids)): $err_msg";
                 tid=st.tid, payload=err_msg,
             ))
@@ -159,7 +197,11 @@ function collect_tasks(b::QuafuBackend, items;
                     st.on_resubmit(st.key, new_tid)
                 end
             catch e
-                set_error!(e)
+                if e isa Exception
+                    record_task_failure!(st, e)
+                else
+                    set_error!(e)
+                end
             finally
                 lock(state_lock) do
                     st.resubmitting = false
@@ -185,7 +227,11 @@ function collect_tasks(b::QuafuBackend, items;
             end
         catch e
             e isa QuafuTransientError && return nothing
-            set_error!(e)
+            if e isa Exception
+                record_task_failure!(st, e)
+            else
+                set_error!(e)
+            end
             return nothing
         end
         cls = _classify_result_payload(res, cur_tid)
@@ -211,11 +257,19 @@ function collect_tasks(b::QuafuBackend, items;
         end
         if cls.state === :done
             counts = cls.value::Dict{String,Int}
-            manifest !== nothing && manifest_record_done!(manifest, st.key, counts)
-            lock(state_lock) do
-                done_results[st.key] = counts
+            try
+                manifest !== nothing && manifest_record_done!(manifest, st.key, counts)
+                st.on_done !== nothing && st.on_done(st.key, counts)
+                lock(state_lock) do
+                    done_results[st.key] = counts
+                end
+            catch e
+                if e isa Exception
+                    record_task_failure!(st, e)
+                else
+                    set_error!(e)
+                end
             end
-            st.on_done !== nothing && st.on_done(st.key, counts)
         elseif cls.state === :deterministic_error
             schedule_resubmit!(st, cls.value)
         elseif cls.state === :task_error
@@ -231,19 +285,20 @@ function collect_tasks(b::QuafuBackend, items;
             end
             err !== nothing && throw(err)
 
-            pending, done_count = lock(state_lock) do
-                p = _CollectState[st for (k, st) in states if !haskey(done_results, k) && !st.resubmitting]
-                (p, length(done_results))
+            pending, finished_count = lock(state_lock) do
+                p = _CollectState[st for (k, st) in states
+                                  if !haskey(done_results, k) && !haskey(failed_results, k) && !st.resubmitting]
+                (p, length(done_results) + length(failed_results))
             end
-            done_count == length(states) && break
+            finished_count == length(states) && break
 
             tnow = time()
             if opts.poll_timeout !== nothing
                 for (k, st) in states
-                    is_done = lock(state_lock) do
-                        haskey(done_results, k)
+                    is_fin = lock(state_lock) do
+                        haskey(done_results, k) || haskey(failed_results, k)
                     end
-                    is_done && continue
+                    is_fin && continue
                     if tnow - st.start_time > opts.poll_timeout
                         throw(QuafuTimeoutError(
                             "poll timeout for task $(st.name) (tids=$(st.tried_tids), timeout=$(opts.poll_timeout)s)";
@@ -291,7 +346,7 @@ function collect_tasks(b::QuafuBackend, items;
             end
 
             remaining = lock(state_lock) do
-                length(states) - length(done_results)
+                length(states) - length(done_results) - length(failed_results)
             end
             if remaining > 0
                 sleep_s = _poll_sleep_duration(sweep_interval, opts.poll_jitter, b.rng)

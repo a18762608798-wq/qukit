@@ -106,7 +106,10 @@ end
         @test !looks_retryable_submit(Dict("error" => "invalid circuit syntax"))
 
         @test is_deterministic_error("Qubit mismatch in mapping")
+        @test is_deterministic_error("Invalid QASM syntax at line 3")
+        @test is_deterministic_error("Unsupported gate foo")
         @test !is_deterministic_error("Transpiler overload")
+        @test !is_deterministic_error("empty result dict while status=\"Failed\"")
 
         @test extract_status("Submitted") == "Submitted"
         @test extract_status(Dict("status" => " Running ")) == "Running"
@@ -679,5 +682,75 @@ end
             b4 = QuafuBackend(; token="t", chip="Miaofeng", base_url="http://mock")
             @test_throws ArgumentError fetch_topology(b4)
         end
+    end
+
+    @testset "collect_tasks fail_fast=false isolates failures and classifies errors" begin
+        mktempdir() do dir
+            mpath = joinpath(dir, "batch_fail_safe.json")
+            run_calls = Ref(0)
+            tr = function (method, url, headers, body, opts)
+                if occursin("/task/run/", url)
+                    run_calls[] += 1
+                    return (status=200, body=JSON3.write(Dict("task_id" => 999)))
+                elseif occursin("/task/result/1", url)
+                    return (status=200, body=JSON3.write(Dict("count" => Dict("00" => 1024))))
+                elseif occursin("/task/result/2", url)
+                    return (status=200, body=JSON3.write(Dict("error" => "Invalid QASM syntax")))
+                elseif occursin("/task/result/3", url)
+                    return (status=200, body=JSON3.write(Dict("error" => "Backend execution failed")))
+                elseif occursin("/task/result/4", url)
+                    return (status=200, body=JSON3.write(Dict("count" => Dict("11" => 1024))))
+                end
+                (status=200, body="{}")
+            end
+            b = QuafuBackend(; token="t", base_url="http://mock",
+                             options=fast_opts(; max_resubmits=0),
+                             manifest_path=mpath, transport=tr)
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "ok1", 1, "h1", 1024)
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "det", 2, "h2", 1024)
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "retryable", 3, "h3", 1024)
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "ok2", 4, "h4", 1024)
+
+            cb_failed = Tuple{String,Exception}[]
+            failures = Dict{String,Exception}()
+            got = collect_tasks(
+                b,
+                [
+                    (key="ok1", tid=1, qasm="OPENQASM 2.0;", shots=1024),
+                    (key="det", tid=2, qasm="OPENQASM 2.0;", shots=1024),
+                    (key="retryable", tid=3, qasm="OPENQASM 2.0;", shots=1024),
+                    (key="ok2", tid=4, qasm="OPENQASM 2.0;", shots=1024),
+                ];
+                use_query=false,
+                fail_fast=false,
+                on_failed=(k, e) -> push!(cb_failed, (k, e)),
+                failures=failures,
+            )
+
+            @test run_calls[] == 0
+            @test got == Dict("ok1" => Dict("00" => 1024), "ok2" => Dict("11" => 1024))
+            @test Set(keys(failures)) == Set(["det", "retryable"])
+            @test failures["det"] isa QuafuDeterministicError
+            @test failures["retryable"] isa QuafuTaskError
+            @test length(cb_failed) == 2
+
+            saved = load_manifest(mpath)["tasks"]
+            @test saved["ok1"]["status"] == "done"
+            @test saved["ok2"]["status"] == "done"
+            @test saved["det"]["status"] == "failed"
+            @test saved["det"]["deterministic"] == true
+            @test saved["retryable"]["status"] == "failed"
+            @test saved["retryable"]["deterministic"] == false
+        end
+
+        # Auth error must still fail fast even when fail_fast=false
+        tr_auth = (method, url, headers, body, opts) -> (status=401, body="unauthorized")
+        b_auth = QuafuBackend(; token="bad", base_url="http://mock",
+                              options=fast_opts(; max_resubmits=0), transport=tr_auth)
+        @test_throws QuafuAuthError collect_tasks(
+            b_auth,
+            [(key="a", tid=1, qasm="OPENQASM 2.0;", shots=1024)];
+            use_query=false, fail_fast=false,
+        )
     end
 end
