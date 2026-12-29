@@ -32,9 +32,9 @@ end
 Immutable symplectic representation of an `nqubits`-qubit Pauli string using `W`
 `UInt64` words for the X and Z bitmasks.
 
-For string construction, the rightmost character corresponds to qubit `1` and the
-leftmost character corresponds to qubit `nqubits`. Only uppercase `'I'`, `'X'`,
-`'Y'`, and `'Z'` are accepted.
+For string construction, the leftmost character corresponds to qubit `1` and the
+rightmost character corresponds to qubit `nqubits` (big-endian). Only uppercase
+`'I'`, `'X'`, `'Y'`, and `'Z'` are accepted.
 """
 struct PauliString{W}
     nqubits::Int
@@ -59,7 +59,7 @@ function PauliString(s::AbstractString)
     elseif nw == 1
         x = UInt64(0)
         z = UInt64(0)
-        q = n
+        q = 1
         for c in s
             bit = UInt64(1) << (q - 1)
             if c === 'I'
@@ -73,13 +73,13 @@ function PauliString(s::AbstractString)
             else
                 throw(ArgumentError("invalid Pauli character $(repr(c)) at qubit $q; expected one of 'I', 'X', 'Y', 'Z'"))
             end
-            q -= 1
+            q += 1
         end
         return PauliString{1}(n, (x,), (z,))
     else
         xwords = zeros(UInt64, nw)
         zwords = zeros(UInt64, nw)
-        q = n
+        q = 1
         for c in s
             w = ((q - 1) >>> 6) + 1
             bit = UInt64(1) << ((q - 1) & 63)
@@ -94,7 +94,7 @@ function PauliString(s::AbstractString)
             else
                 throw(ArgumentError("invalid Pauli character $(repr(c)) at qubit $q; expected one of 'I', 'X', 'Y', 'Z'"))
             end
-            q -= 1
+            q += 1
         end
         return PauliString{nw}(n, Tuple(xwords), Tuple(zwords))
     end
@@ -131,7 +131,7 @@ function Base.String(p::PauliString{W}) where {W}
     n == 0 && return ""
     bytes = Vector{UInt8}(undef, n)
     @inbounds for q in 1:n
-        bytes[n - q + 1] = UInt8(p[q])
+        bytes[q] = UInt8(p[q])
     end
     return String(bytes)
 end

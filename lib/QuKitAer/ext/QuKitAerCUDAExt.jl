@@ -15,7 +15,7 @@ function statevector(c,::Type{F}) where F
     v = CUDA.zeros(Complex{F},1 << c.nqubits)
     fill!(view(v,1:1),one(Complex{F}))
     for op in c.ops
-        u,masks = _gate_args(op,F)
+        u,masks = _gate_args(op,F,c.nqubits)
         n = length(v) >> length(masks)
         @cuda threads=256 blocks=cld(n,256) _gate_kernel!(v,u,masks,n)
     end

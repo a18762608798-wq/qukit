@@ -7,6 +7,7 @@
 ## 额度、排队与真机使用说明
 
 - **免费额度**：Quafu / QuarkStudio 平台对当前工作站账号提供免费真机额度，常规小规模真机验收无需反复确认费用。
+- **比特序边界转换**：Quafu 云端返回的 `count` 键默认为小端序（`c[0]` 在最右），`counts_to_sample_result` 默认（`bit_order=:little`）将其反转为 QuKit 内部正序（`clbit 1` 在最左 / MSB），确保与 `QuKitAer` 本地结果一致；若输入已是正序可传 `bit_order=:big`。
 - **排队耗时与断点恢复**：真机芯片队列可能等待较长时间，提交任务前建议先通过 `queue_status(backend)` 选择队列较短的在线芯片，并在批量或长任务中开启 `ManifestStore` 持久化。若轮询超时或进程中断，重启后直接复用 manifest 中记录的 `tid` 继续查询结果，切勿重复提交同一电路。
 
 ## 依赖

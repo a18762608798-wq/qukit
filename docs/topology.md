@@ -34,14 +34,14 @@
 
 ## 基准线路与比特序约定
 
-与 `QuKitCore` 保持一致：**字符串最右位为 qubit 1，最左位为 qubit `n`**，测量旋转为 `X → RY(-π/2)`、`Y → RX(+π/2)`、`Z/I → 恒等`。
+与 `QuKitCore` 保持一致：**字符串最左位为 qubit 1，最右位为 qubit `n`（正序 / 大端序）**，测量旋转为 `X → RY(-π/2)`、`Y → RX(+π/2)`、`Z/I → 恒等`。
 
 - **Cluster 稳定子**：`stabilizer_labels(n; ring=false)`、`stabilizer_paulis(n; ring=false)`、`build_stabilizer_circuits(n; ring=false)`（别名 `build_circuits`）生成 4 条基准线路：`:stab_g0`、`:stab_g1`（QWC 自动分成奇偶两组）、`:allzero`、`:allone`。
 - **GHZ 基准**：`build_ghz_circuit(n; meas_basis=:z, phi=0.0, layout=:linear, measure=true)` 支持 `:linear`（近邻 CX 链）与 `:star` 布局，以及 `RZ(phi)` 奇偶振荡相位；`build_ghz_circuits(n; layout=:linear, readout=true, parity_angles=Float64[])` 生成 `:z_basis`、`:x_basis`、可选 `:allzero`/`:allone` 及 `:parity_k`。
 
 ## 基于 `counts` 的保真度打分
 
-- `expectation_from_counts(p, hist; shots=nothing)` 与 `recover_group(group, hist; shots=nothing)`：按小端比特序做奇偶校验恢复期望（兼容 `> 64` 比特）；
+- `expectation_from_counts(p, hist; shots=nothing)` 与 `recover_group(group, hist; shots=nothing)`：按正序（大端序）做奇偶校验恢复期望（兼容 `> 64` 比特）；
 - `readout_fidelity(counts_allzero, counts_allone; shots=nothing)`：`(p(0^n) + p(1^n)) / 2`；
 - `score_stabilizer(counts_map, cset; shots=nothing, w_stab=0.8, w_ro=0.2)` / `score_chain(counts_map, stab_groups; ...)`：返回 `StabilizerScore`，综合分为 `w_stab * mean(<S_i>) + w_ro * readout_fid`（接受 `Symbol` 或 `String` 键）；
 - `score_ghz(counts_z, counts_x; ...)` / `score_ghz(counts_map, cset; ...)`：返回 `GHZScore`，`fidelity = (P + C) / 2`，其中 `P = p(0^n) + p(1^n)`，`C` 在仅有 `:x_basis` 时为 `⟨X^⊗n⟩`，提供 `parity_angles` 与 `:parity_k` 时通过最小二乘拟合 `A cos(nφ) + B sin(nφ)` 取振幅 `√(A² + B²)`；若同时提供读出校准计数则按 `w_ghz * fidelity + w_ro * readout_fid` 计算 `score`；

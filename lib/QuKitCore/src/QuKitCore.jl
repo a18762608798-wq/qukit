@@ -41,7 +41,7 @@ function usable_edges end
 """Return a recommended initial qubit chain of the requested length, or `nothing`."""
 function priority_seed end
 
-"""One packed word per shot. Bit 0 stores classical bit 1."""
+"""One packed word per shot. Bit `nbits - 1` (MSB) stores classical bit 1 (big-endian)."""
 struct SampleResult
     nbits::Int
     bits::Vector{UInt64}

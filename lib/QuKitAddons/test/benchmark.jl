@@ -188,12 +188,12 @@ end
 @testset "Stabilizer and GHZ benchmark circuits" begin
     # Little-endian check: rightmost char = qubit 1
     labs4 = stabilizer_labels(4)
-    @test labs4 == ["IIZX", "IZXZ", "ZXZI", "XZII"]
+    @test labs4 == ["XZII", "ZXZI", "IZXZ", "IIZX"]
     p4 = stabilizer_paulis(4)
     @test p4[1][1] == 'X' && p4[1][2] == 'Z' && p4[1][3] == 'I'
 
     rlabs4 = stabilizer_labels(4; ring=true)
-    @test rlabs4 == ["ZIZX", "IZXZ", "ZXZI", "XZIZ"]
+    @test rlabs4 == ["XZIZ", "ZXZI", "IZXZ", "ZIZX"]
     @test_throws ArgumentError stabilizer_labels(3; ring=true)
     @test_throws ArgumentError stabilizer_labels(1)
 

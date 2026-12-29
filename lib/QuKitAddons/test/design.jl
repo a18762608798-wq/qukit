@@ -62,9 +62,9 @@ _nwords_test(n::Int) = n == 0 ? 0 : ((n - 1) >>> 6) + 1
     @test raw == raw_copy
     @test length(filled) == 2
     @test all(_is_xyz, filled)
-    @test filled[1][2] == 'X' && filled[2][1] == 'Y'
-    @test filled[1] == PauliString("XZ") # qubit 1 filled with Z to cover XZ
-    @test filled[2] == PauliString("ZY") # qubit 2 filled with Z to cover ZY
+    @test filled[1][1] == 'X' && filled[2][2] == 'Y'
+    @test filled[1] == PauliString("XZ") # qubit 2 filled with Z to cover XZ
+    @test filled[2] == PauliString("ZY") # qubit 1 filled with Z to cover ZY
 
     # Already-filled bases returned unchanged
     full = [PauliString("XY"), PauliString("ZZ")]
@@ -89,7 +89,7 @@ _nwords_test(n::Int) = n == 0 ? 0 : ((n - 1) >>> 6) + 1
                 for q in 1:n
                     c = t[q]
                     if c != 'I'
-                        chars[n - q + 1] = c
+                        chars[q] = c
                     end
                 end
             end
@@ -121,7 +121,7 @@ _nwords_test(n::Int) = n == 0 ? 0 : ((n - 1) >>> 6) + 1
     ], ones(3))
     f70 = fill_idle_bases(h70, [PauliString("X" * "I"^69)])
     @test _is_xyz(f70[1])
-    @test f70[1][70] == 'X' && f70[1][1] == 'Z'
+    @test f70[1][1] == 'X' && f70[1][70] == 'Z'
 end
 
 @testset "derandomize_pauli" begin

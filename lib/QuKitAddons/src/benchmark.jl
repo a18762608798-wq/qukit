@@ -1108,14 +1108,14 @@ function stabilizer_labels(n::Integer; ring::Bool=false)::Vector{String}
     labels = Vector{String}(undef, N)
     for q in 1:N
         chars = fill('I', N)
-        chars[N - q + 1] = 'X'
+        chars[q] = 'X'
         if ring || q > 1
             prev_q = ring ? mod1(q - 1, N) : q - 1
-            chars[N - prev_q + 1] = 'Z'
+            chars[prev_q] = 'Z'
         end
         if ring || q < N
             next_q = ring ? mod1(q + 1, N) : q + 1
-            chars[N - next_q + 1] = 'Z'
+            chars[next_q] = 'Z'
         end
         labels[q] = String(chars)
     end
@@ -1417,7 +1417,7 @@ function expectation_from_counts(
     for (bstr, count) in hist
         parity = 0
         for q in sup
-            if bstr[n - q + 1] === '1'
+            if bstr[q] === '1'
                 parity ⊻= 1
             end
         end

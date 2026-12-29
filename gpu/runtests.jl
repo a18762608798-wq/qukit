@@ -31,8 +31,8 @@ CUDA.allowscalar(false)
             label = fill('I',50)
             mask = zero(UInt64)
             for q in first:(first+width-1)
-                label[51-q] = axis
-                mask |= UInt64(1) << (q-1)
+                label[q] = axis
+                mask |= UInt64(1) << (50 - q)
             end
             exact = expectation(m,PauliString(join(label)))
             odd = count(x -> isodd(count_ones(x & mask)),view(words,row,:))

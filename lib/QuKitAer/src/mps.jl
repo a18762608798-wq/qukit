@@ -38,7 +38,7 @@ end
 function _mps_expand_two_sites!(tensors, gate, first, last)
     terms = Tuple{Int,Int,typeof(gate)}[]
     for t in 1:2, s in 1:2
-        block = gate[s:2:4, t:2:4]
+        block = gate[(2s - 1):(2s), (2t - 1):(2t)]
         iszero(block) || push!(terms, (s, t, block))
     end
     nterms = length(terms)
@@ -173,15 +173,16 @@ end
 """
     mps_to_statevector(m::RightCanonicalMPS)
 
-Contract the state into a dense vector with qubit 1 as the least significant bit.
+Contract the state into a dense vector in big-endian order (qubit 1 is the most significant bit).
 """
 function mps_to_statevector(m::RightCanonicalMPS{F}) where {F}
     _check_dense_size(length(m.tensors), F)
     amplitudes = ones(Complex{F}, 1, 1)
-    for tensor in m.tensors
+    for tensor in reverse(m.tensors)
         left, _, right = size(tensor)
-        product = amplitudes * reshape(tensor, left, 2 * right)
-        amplitudes = reshape(product, 2 * size(amplitudes, 1), right)
+        rphys = size(amplitudes, 2)
+        product = reshape(reshape(tensor, left * 2, right) * amplitudes, left, 2, rphys)
+        amplitudes = reshape(permutedims(product, (1, 3, 2)), left, 2 * rphys)
     end
     return vec(amplitudes)
 end

@@ -38,10 +38,10 @@ import QuantumClifford
     @test counts(r)["101"]/1024 ≈ 0.5 atol=0.05
     measure!(c,3,2)
     measure!(c,1,4)
-    @test Set(keys(counts(sample(b,c;shots=40,rng=Xoshiro(42))))) == Set(["0000","1010"])
+    @test Set(keys(counts(sample(b,c;shots=40,rng=Xoshiro(42))))) == Set(["0000","0101"])
     noise = add_readout_error!(NoiseModel(),ReadoutError([0 1; 1 0]),3)
     noisy = AerBackend(method=:stabilizer,noise=noise)
-    @test Set(keys(counts(sample(noisy,c;shots=40,rng=Xoshiro(42))))) == Set(["0010","1000"])
+    @test Set(keys(counts(sample(noisy,c;shots=40,rng=Xoshiro(42))))) == Set(["0100","0001"])
     @test_throws ArgumentError evolve(b,c)
     @test_throws ArgumentError AerBackend(method=:stabilizer,device=:gpu)
     add_quantum_error!(noise,amplitude_damping_error(0.1),H)

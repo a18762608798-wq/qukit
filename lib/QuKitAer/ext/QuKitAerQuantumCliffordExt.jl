@@ -24,7 +24,7 @@ for (gate, symbolic) in ((X,QC.sX),(Y,QC.sY),(Z,QC.sZ),(H,QC.sHadamard),
 end
 
 # A local unitary is Clifford exactly when it sends each X and Z generator
-# to a signed Pauli. Operand 1 is the least significant bit of the matrix.
+# to a signed Pauli. Operand 1 is the leftmost tensor factor (big-endian).
 const _PAULIS = map(gate_matrix,(Id(),X(),Y(),Z()))
 
 function _pauli_image(u, generator, candidates, n)
@@ -45,7 +45,7 @@ function _apply_gate!(state, gate, qs)
     n = length(qs)
     n in (1,2) || throw(ArgumentError(":stabilizer supports one- and two-qubit gates"))
     u = gate_matrix(gate)
-    candidates = n == 1 ? _PAULIS : [kron(b,a) for b in _PAULIS for a in _PAULIS]
+    candidates = n == 1 ? _PAULIS : [kron(a,b) for b in _PAULIS for a in _PAULIS]
     generators = [_pauli_image(u,candidates[1 + (p << (2q))],candidates,n)
                   for p in (1,3) for q in 0:n-1]
     QC.apply!(state,qs,QC.CliffordOperator(generators))
@@ -60,6 +60,7 @@ function expectation(state::QC.MixedDestabilizer, p::PauliString)
 end
 
 function sample_tableau(state, qubits, shots, rng)
+    n = QC.nqubits(state)
     words = zeros(UInt64,shots)
     for i in eachindex(words)
         shot = copy(state)
@@ -70,7 +71,7 @@ function sample_tableau(state, qubits, shots, rng)
                 phase = rand(rng,Bool) ? 0x02 : 0x00
                 QC.phases(shot)[row] = phase
             end
-            words[i] |= UInt64(phase == 0x02) << (q-1)
+            words[i] |= UInt64(phase == 0x02) << (n - q)
         end
     end
     words

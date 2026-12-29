@@ -73,7 +73,7 @@ import LinearAlgebra
         add!(c, CX(), 5, 2)
         full = mps_from_circuit(c; cutoff=0)
         @test max_bond_dim(full) == 2
-        @test abs(mps_to_statevector(full)[19]) ≈ sin(0.1)
+        @test abs(mps_to_statevector(full)[10]) ≈ sin(0.1)
         for truncated in (mps_from_circuit(c; max_bond_dim=1), mps_from_circuit(c; cutoff=0.11))
             @test max_bond_dim(truncated) == 1
             expected = zeros(ComplexF64, 32)
@@ -91,7 +91,7 @@ import LinearAlgebra
         bond_limited = mps_from_circuit(c; max_bond_dim=2)
         @test max_bond_dim(bond_limited) == 2
         expected = zeros(ComplexF64, 16)
-        expected[[1, 11]] .= inv(sqrt(2))
+        expected[[1, 6]] .= inv(sqrt(2))
         @test mps_to_statevector(bond_limited) ≈ expected
 
         c = Circuit(70)

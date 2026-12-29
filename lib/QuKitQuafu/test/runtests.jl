@@ -130,13 +130,16 @@ end
         @test body["options"]["target_qubits"] == [0, 2]
         @test !haskey(body["options"], "clientip")
 
-        # Qiskit/Quafu little-endian: "10" => clbit 2 is 1, clbit 1 is 0 => UInt64(2)
+        # Qiskit/Quafu little-endian: "10" => clbit 2 is 1, clbit 1 is 0 => big-endian "01" (UInt64(1))
         sr1 = counts_to_sample_result(Dict("10" => 3, "01" => 1), 2; expected_shots=4, rng=MersenneTwister(1))
         sr2 = counts_to_sample_result(Dict("10" => 3, "01" => 1), 2; expected_shots=4, rng=MersenneTwister(1))
         @test sr1.nbits == 2
         @test length(sr1.bits) == 4
         @test sr1.bits == sr2.bits
-        @test counts(sr1) == Dict("10" => 3, "01" => 1)
+        @test counts(sr1) == Dict("01" => 3, "10" => 1)
+        # Explicit big-endian passthrough
+        sr_big = counts_to_sample_result(Dict("10" => 3, "01" => 1), 2; expected_shots=4, bit_order=:big, rng=MersenneTwister(1))
+        @test counts(sr_big) == Dict("10" => 3, "01" => 1)
         @test_throws QuafuProtocolError counts_to_sample_result(Dict("10" => 2), 2; expected_shots=4)
         @test_throws QuafuProtocolError counts_to_sample_result(Dict("100" => 1), 2)
         @test_throws QuafuProtocolError counts_to_sample_result(Dict("0a" => 1), 2)

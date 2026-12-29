@@ -30,7 +30,7 @@ struct U3{A<:Angle,B<:Angle,C<:Angle} <: AbstractGate{1}
     lambda::C
 end
 
-"""A unitary matrix in little-endian operand order."""
+"""A unitary matrix in big-endian operand order (operand 1 is the leftmost tensor factor)."""
 struct UnitaryGate{N,F<:AbstractFloat} <: AbstractGate{N}
     matrix::Matrix{Complex{F}}
     function UnitaryGate(matrix::AbstractMatrix{<:Number})
@@ -125,8 +125,8 @@ function gate_matrix(g::Union{Id,X,Y,Z,H,S,Sdg,T,Tdg,SX,RX,RY,RZ,U3}, ::Type{F})
 end
 function gate_matrix(g::Union{CX,CY,CZ,SWAP,RZZ},::Type{F}) where F<:AbstractFloat
     M = SMatrix{4,4,Complex{F}}
-    g isa CX && return M(1,0,0,0, 0,0,0,1, 0,0,1,0, 0,1,0,0)
-    g isa CY && return M(1,0,0,0, 0,0,0,im, 0,0,1,0, 0,-im,0,0)
+    g isa CX && return M(1,0,0,0, 0,1,0,0, 0,0,0,1, 0,0,1,0)
+    g isa CY && return M(1,0,0,0, 0,1,0,0, 0,0,0,im, 0,0,-im,0)
     g isa CZ && return M(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,-1)
     g isa SWAP && return M(1,0,0,0, 0,0,1,0, 0,1,0,0, 0,0,0,1)
     g isa RZZ || throw(ArgumentError("unknown gate"))

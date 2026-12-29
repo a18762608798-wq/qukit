@@ -22,7 +22,7 @@ include("noise.jl")
         measure!(d,2,1)
         measure!(d,3,4)
         measure!(d,1,4)
-        @test counts(sample(b,d;shots=4)) == Dict("0001"=>4)
+        @test counts(sample(b,d;shots=4)) == Dict("1000"=>4)
         @test_throws ArgumentError evolve(b,d)
         @test_throws ArgumentError sample(b,c;shots=0)
     end
@@ -37,7 +37,7 @@ include("noise.jl")
     c = Circuit(19)
     add!(c,X(),19)
     add!(c,CX(),19,2)
-    @test evolve(AerBackend(),c)[2^18+3] == 1
+    @test evolve(AerBackend(),c)[2^17+2] == 1
 end
 
 @testset "Conditional local measurements" begin
@@ -52,7 +52,7 @@ end
     b = AerBackend()
     a = sample_rotated(b,m,theta,phi;shots=45_000,rng=Xoshiro(17))
     @test size(a) == (3,45_000)
-    @test all(a .== UInt64[4,1,6])
+    @test all(a .== UInt64[1,4,3])
     @test_throws DimensionMismatch sample_rotated(b,m,theta,zeros(1,3))
     @test_throws ArgumentError sample_rotated(b,m,theta,phi;shots=-1)
     @test_throws ArgumentError sample_rotated(b,m,theta,fill(NaN,3,3))

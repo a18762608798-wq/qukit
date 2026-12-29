@@ -36,7 +36,7 @@ end
                 p1 += abs2(w1)
             end
             bit = p1 > 0 && uniforms[t,k]*(p0+p1) >= p0
-            word |= UInt64(bit) << (k-1)
+            word = (word << 1) | UInt64(bit)
             scale = inv(sqrt(ifelse(bit,p1,p0)))
             for i in 1:d
                 buf[worker,i,1] = buf[worker,i,2+bit]*scale
@@ -61,7 +61,8 @@ end
     sample_rotated(backend, mps, theta, phi; shots=1, rng=Random.default_rng())
 
 Sample B local bases, specified by B×n angle matrices. Return a B×shots
-matrix of UInt64 words. Column q addresses qubit q, bit 0 is qubit 1.
+matrix of UInt64 words in big-endian order (column q addresses qubit q,
+bit `n - 1` is qubit 1 and bit 0 is qubit n).
 """
 function sample_rotated(b::AerBackend{F,D}, m::RightCanonicalMPS,
                         theta::AbstractMatrix{<:Real}, phi::AbstractMatrix{<:Real};
@@ -129,12 +130,13 @@ function sample(b::AerBackend, c::Circuit; shots::Integer, rng=Random.default_rn
         for i in eachindex(words)
             value = zero(UInt64)
             for ((q,bit),error) in zip(mapping,readout)
-                mask = UInt64(1) << (bit-1)
-                outcome = (words[i] >> (q-1)) & 1
+                shift = nbits - bit
+                mask = UInt64(1) << shift
+                outcome = (words[i] >> (c.nqubits - q)) & 1
                 if !isnothing(error) && rand(rng) < error.flip[outcome+1]
                     outcome ⊻= 1
                 end
-                value = (value & ~mask) | (outcome << (bit-1))
+                value = (value & ~mask) | (outcome << shift)
             end
             words[i] = value
         end

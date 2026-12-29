@@ -10,7 +10,7 @@ function _qasm3_eval_unitary(c::Circuit)::Matrix{ComplexF64}
         M = Matrix{ComplexF64}(gate_matrix(op.gate, Float64))
         if length(op.qubits) == 1
             q = op.qubits[1]
-            bit = 1 << (q - 1)
+            bit = 1 << (n - q)
             for k in 0:(d - 1)
                 (k & bit) == 0 || continue
                 i0, i1 = k + 1, k + bit + 1
@@ -22,10 +22,10 @@ function _qasm3_eval_unitary(c::Circuit)::Matrix{ComplexF64}
             end
         else
             q1, q2 = op.qubits
-            b1, b2 = 1 << (q1 - 1), 1 << (q2 - 1)
+            b1, b2 = 1 << (n - q1), 1 << (n - q2)
             for k in 0:(d - 1)
                 ((k & b1) == 0 && (k & b2) == 0) || continue
-                i00, i01, i10, i11 = k + 1, k + b1 + 1, k + b2 + 1, k + b1 + b2 + 1
+                i00, i01, i10, i11 = k + 1, k + b2 + 1, k + b1 + 1, k + b1 + b2 + 1
                 for col in 1:d
                     v00, v01, v10, v11 = U[i00, col], U[i01, col], U[i10, col], U[i11, col]
                     U[i00, col] = M[1, 1] * v00 + M[1, 2] * v01 + M[1, 3] * v10 + M[1, 4] * v11

@@ -34,7 +34,7 @@ function _density_matrix(c, ::Type{F}, noise) where F
         acc, scratch = similar(rho), similar(rho)
     end
     for op in c.ops
-        u, rows = _gate_args(op,F)
+        u, rows = _gate_args(op,F,n)
         cols = map(mask -> mask << n, rows)
         _conjugate!(rho,u,rows,cols)
         if noisy_gates
@@ -54,7 +54,8 @@ function expectation(rho::AbstractMatrix{Complex{F}}, p::PauliString) where F
     size(rho,2) == d && ispow2(d) && trailing_zeros(d) == p.nqubits ||
         throw(DimensionMismatch("observable width"))
     p.nqubits == 0 && return real(only(rho))
-    x,z = Int(only(p.xmask)), Int(only(p.zmask))
+    x = Int(_reverse_bits(only(p.xmask), p.nqubits))
+    z = Int(_reverse_bits(only(p.zmask), p.nqubits))
     factor = Complex{F}(im)^count_ones(x & z)
     total = zero(Complex{F})
     @inbounds for i in 0:d-1

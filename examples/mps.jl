@@ -12,10 +12,11 @@ function mps_demo(device)
     samples = sample_rotated(b, m, theta, phi; shots=20_000, rng=Xoshiro(42))
     println("Maximum bond dimension = ", max_bond_dim(m))
     for (row, axis) in enumerate("XYZ")
-        # Read out the parity of qubits 1 and 2.
-        odd = count(word -> isodd(count_ones(word & UInt64(3))), view(samples, row, :))
+        # Read out the parity of qubits 1 and 2 (big-endian: bits 49 and 48).
+        mask = UInt64(3) << 48
+        odd = count(word -> isodd(count_ones(word & mask)), view(samples, row, :))
         observed = 1 - 2 * odd / size(samples, 2)
-        p = PauliString("I"^48 * string(axis, axis))
+        p = PauliString(string(axis, axis) * "I"^48)
         println(axis, axis, "  sampled = ", observed, "  exact = ", expectation(m, p))
     end
 end

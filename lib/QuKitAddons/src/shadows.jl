@@ -66,7 +66,7 @@ function _shadow_codes(h,batch,G)
     factors = ones(length(h))
     masks = UInt64[]
     for (j,p) in enumerate(h.terms)
-        push!(masks,only(p.xmask) | only(p.zmask))
+        push!(masks, bitreverse(only(p.xmask) | only(p.zmask)) >>> (64 - n))
         for (i,q) in enumerate(support(p))
             codes[i,j] = 3(q-1) + findfirst(==(p[q]),"XYZ")
             factors[j] *= 3/(2G[q]-1)

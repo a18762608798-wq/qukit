@@ -9,24 +9,24 @@ using Test, QuKitCore
     @test firstindex(p) == 1
     @test lastindex(p) == 3
     @test eachindex(p) == Base.OneTo(3)
-    # Rightmost character is qubit 1
-    @test p[1] === 'Z'
+    # Leftmost character is qubit 1 (big-endian)
+    @test p[1] === 'X'
     @test p[2] === 'Y'
-    @test p[3] === 'X'
+    @test p[3] === 'Z'
     @test String(p) == "XYZ"
-    @test p.xmask == (0b110 % UInt64,)
-    @test p.zmask == (0b011 % UInt64,)
+    @test p.xmask == (0b011 % UInt64,)
+    @test p.zmask == (0b110 % UInt64,)
     @test weight(p) == 3
     @test support(p) == [1, 2, 3]
     @test sprint(show, p) == "PauliString(\"XYZ\")"
 
     pid = PauliString("IXIZ")
-    @test pid[1] === 'Z'
-    @test pid[2] === 'I'
-    @test pid[3] === 'X'
-    @test pid[4] === 'I'
+    @test pid[1] === 'I'
+    @test pid[2] === 'X'
+    @test pid[3] === 'I'
+    @test pid[4] === 'Z'
     @test weight(pid) == 2
-    @test support(pid) == [1, 3]
+    @test support(pid) == [2, 4]
     @test String(pid) == "IXIZ"
 
     # Zero-qubit identity
@@ -44,7 +44,7 @@ using Test, QuKitCore
     @test_throws BoundsError p0[1]
 
     # Direct mask constructor
-    pm = PauliString(3, (0b110 % UInt64,), (0b011 % UInt64,))
+    pm = PauliString(3, (0b011 % UInt64,), (0b110 % UInt64,))
     @test pm == p
     @test hash(pm) == hash(p)
 
@@ -150,7 +150,7 @@ end
         chars = fill('I', n)
         active = unique(sort(filter(<=(n), [1, 63, 64, 65, n])))
         for q in active
-            chars[n - q + 1] = q == 1 ? 'X' : (q == 64 ? 'Y' : 'Z')
+            chars[q] = q == 1 ? 'X' : (q == 64 ? 'Y' : 'Z')
         end
         s = String(chars)
         p = PauliString(s)
@@ -160,7 +160,7 @@ end
         @test weight(p) == length(active)
         @test support(p) == active
         for q in active
-            @test p[q] === s[n - q + 1]
+            @test p[q] === s[q]
         end
         q_idle = n > 2 ? 2 : 1
         if !(q_idle in active)
@@ -172,7 +172,7 @@ end
     make_str(n, assignments) = begin
         c = fill('I', n)
         for (q, ch) in assignments
-            c[n - q + 1] = ch
+            c[q] = ch
         end
         String(c)
     end

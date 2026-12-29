@@ -1,3 +1,5 @@
+@inline _reverse_bits(mask::UInt64, n::Int) = n == 0 ? zero(UInt64) : (bitreverse(mask) >>> (64 - n))
+
 # Insert a zero bit at the bitmask position, reserving a gate operand.
 @inline _insert(i, mask) = (i & (mask-1)) | ((i & -mask) << 1)
 
@@ -16,17 +18,17 @@ end
     a,b = masks
     j = _insert(_insert(i,min(a,b)),max(a,b)) + 1
     @inbounds begin
-        y = u * SVector(v[j],v[j+a],v[j+b],v[j+a+b])
-        v[j],v[j+a],v[j+b],v[j+a+b] = y[1],y[2],y[3],y[4]
+        y = u * SVector(v[j],v[j+b],v[j+a],v[j+a+b])
+        v[j],v[j+b],v[j+a],v[j+a+b] = y[1],y[2],y[3],y[4]
     end
     nothing
 end
 
-function _gate_args(op::Instruction{N}, ::Type{F}) where {N,F}
+function _gate_args(op::Instruction{N}, ::Type{F}, nqubits::Int) where {N,F}
     N in (1,2) || throw(ArgumentError("only one- and two-qubit gates are supported"))
     d = 1 << N
     u = SMatrix{d,d,Complex{F}}(gate_matrix(op.gate,F))
-    u, map(q -> 1 << (q-1), op.qubits)
+    u, map(q -> 1 << (nqubits - q), op.qubits)
 end
 
 function _apply!(v, u, masks)
@@ -47,7 +49,7 @@ function _statevector(c, ::Type{F}) where F
     v = zeros(Complex{F},1 << c.nqubits)
     v[1] = 1
     for op in c.ops
-        _apply!(v, _gate_args(op,F)...)
+        _apply!(v, _gate_args(op,F,c.nqubits)...)
     end
     v
 end
@@ -56,7 +58,8 @@ function expectation(v::AbstractVector{Complex{F}},p::PauliString) where F
     ispow2(length(v)) && trailing_zeros(length(v)) == p.nqubits ||
         throw(DimensionMismatch("observable width"))
     p.nqubits == 0 && return abs2(only(v))
-    x,z = Int(only(p.xmask)), Int(only(p.zmask))
+    x = Int(_reverse_bits(only(p.xmask), p.nqubits))
+    z = Int(_reverse_bits(only(p.zmask), p.nqubits))
     factor = Complex{F}(im)^count_ones(x & z)
     total = zero(Complex{F})
     @inbounds for i in 0:length(v)-1

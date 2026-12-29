@@ -215,34 +215,41 @@ function _normalize_counts(raw)::Dict{String,Int}
 end
 
 """
-    counts_to_sample_result(counts, nbits; expected_shots=nothing, rng=Random.default_rng()) -> SampleResult
+    counts_to_sample_result(counts, nbits; expected_shots=nothing, bit_order=:little, rng=Random.default_rng()) -> SampleResult
 
-Convert a Quafu/Qiskit little-endian `counts` dictionary (`Dict{String,Int}`) into a
-`SampleResult`. Rightmost character corresponds to classical bit 1 (bit 0 of the packed
-`UInt64` word). Shots are shuffled with `rng`.
+Convert a `counts` dictionary (`Dict{String,Int}`) into a big-endian `SampleResult`
+(where classical bit 1 is stored at MSB `bit = nbits - 1` and printed on the left).
+
+By default (`bit_order=:little`), input keys are interpreted using Quafu/Qiskit
+little-endian convention (rightmost character is classical bit 1) and reversed into
+QuKit big-endian order. Pass `bit_order=:big` if keys are already big-endian.
 """
 function counts_to_sample_result(counts::AbstractDict, nbits::Integer;
                                  expected_shots::Union{Integer,Nothing}=nothing,
+                                 bit_order::Symbol=:little,
                                  rng=Random.default_rng())
     1 <= nbits <= 64 || throw(ArgumentError("expected 1 to 64 output bits"))
+    bit_order in (:little, :big) || throw(ArgumentError("bit_order must be :little or :big"))
     norm = _normalize_counts(counts)
     total = isempty(norm) ? 0 : sum(values(norm))
     if expected_shots !== nothing && total != expected_shots
         throw(QuafuProtocolError("counts sum ($total) does not match expected shots ($expected_shots)"; payload=norm))
     end
+    nb = Int(nbits)
     bits = Vector{UInt64}(undef, total)
     pos = 1
     for (bitstr, n) in norm
-        word = parse(UInt64, bitstr; base=2)
-        iszero(word >> nbits) ||
-            throw(QuafuProtocolError("bitstring $(repr(bitstr)) exceeds $nbits classical bits"; payload=norm))
+        raw_word = parse(UInt64, bitstr; base=2)
+        iszero(raw_word >> nb) ||
+            throw(QuafuProtocolError("bitstring $(repr(bitstr)) exceeds $nb classical bits"; payload=norm))
+        word = bit_order === :little ? (bitreverse(raw_word) >>> (64 - nb)) : raw_word
         for _ in 1:n
             bits[pos] = word
             pos += 1
         end
     end
     Random.shuffle!(rng, bits)
-    SampleResult(Int(nbits), bits)
+    SampleResult(nb, bits)
 end
 
 """Encode URL query parameters matching `quark/quafu.py`."""

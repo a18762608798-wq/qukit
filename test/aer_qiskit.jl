@@ -32,11 +32,13 @@ using Test, Random, QuKitCore, QuKitAer
         saved = qc.copy()
         saved.save_density_matrix()
         rho = np.asarray(simulator.run(saved).result().data(0)["density_matrix"])
+        perm = [int(format(i, "03b")[::-1], 2) for i in range(8)]
+        rho = rho[np.ix_(perm, perm)]
         print(*rho.real.ravel(order="F"))
         print(*rho.imag.ravel(order="F"))
         qc.measure_all()
         counts = simulator.run(qc, shots=40000, seed_simulator=43).result().get_counts()
-        print(*(counts.get(format(i, "03b"), 0)/40000 for i in range(8)))
+        print(*(counts.get(format(i, "03b")[::-1], 0)/40000 for i in range(8)))
         """
         lines = split(strip(read(Cmd([python,"-c",script]),String)),'\n')
         parse_line(line) = parse.(Float64,split(line))

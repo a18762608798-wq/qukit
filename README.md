@@ -42,7 +42,7 @@ counts(sample(b, c; shots=1024, rng=Xoshiro(42)))
 
 ## 约定与限制
 
-- **索引与位序**：比特、经典位、参数槽统一采用 **1-based** 编号；比特 1 为最低位（little-endian），对应 Pauli 字符串最右端与 OpenQASM 的 `q[0]`。`PauliString("IX")[1] == 'X'`。双比特门 `CX()` 第一操作数为控制位。
+- **索引与位序**：比特、经典位、参数槽统一采用 **1-based** 编号，全栈采用物理**正序（大端序 / big-endian）**：比特 1 为最高位（最左端），对应 Pauli 字符串最左端、张量积最左因子 `kron(op_1, ..., op_n)` 与 `counts` 字符串最左位（`PauliString("XI")[1] == 'X'`）；仅在 OpenQASM 边界将 `qubit q` 映射为 `q[q-1]`，在 `QuKitQuafu` 收回云端 counts 时自动把 Quafu 小端序反转为正序。双比特门 `CX()` 第一操作数为控制位，矩阵按正序 `op_1 ⊗ op_2` 排列。
 - **参数化与转译**：`add!(c, RY(Parameter(1)), 1)` 声明参数，`bind_parameters(c, vals)` 返回绑定后的新电路；`transpile(c; basis_gates=..., ...)` 执行单比特 ZYZ/U3 融合、相邻消除与门集分解。
 - **采样宽度**：单次比特串采样打包进 `UInt64`（1–64 比特）；`PauliString`/`PauliSum` 与 `estimate` 支持跨多字 `>64` 比特。
 - **模拟器选择**：`AerBackend()` 默认 CPU、`Float64`；`:automatic` 在含噪时自动选择 `:density_matrix`，无噪且 `n ≤ 24` 选 `:statevector`，其余选 `:matrix_product_state`。加载 `CUDA` 后可选 `device=:gpu`，加载 `QuantumClifford` 后可选 `method=:stabilizer`。

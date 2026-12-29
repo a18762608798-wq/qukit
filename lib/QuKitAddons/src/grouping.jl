@@ -55,12 +55,13 @@ function _conjugate(r::_Row, op)
 end
 _propagate(p,c) = foldl(_conjugate,c.ops;init=_Row(p))
 
-"""Return (sign, mask) for a diagonal image, or nothing if it is not measured."""
+"""Return (sign, mask) for a diagonal image in big-endian readout bit order, or nothing if not measured."""
 function readout(c::Circuit,p::PauliString)
-    c.nqubits == length(p) || throw(DimensionMismatch("readout width"))
-    1 <= length(p) <= 64 || throw(ArgumentError("readout requires 1:64 qubits"))
+    n = length(p)
+    c.nqubits == n || throw(DimensionMismatch("readout width"))
+    1 <= n <= 64 || throw(ArgumentError("readout requires 1:64 qubits"))
     r = _propagate(p,c)
-    iszero(r.x) ? (r.negative ? -1 : 1,r.z) : nothing
+    iszero(r.x) ? (r.negative ? -1 : 1, bitreverse(r.z) >>> (64 - n)) : nothing
 end
 
 function _axis!(c,q,axis)
