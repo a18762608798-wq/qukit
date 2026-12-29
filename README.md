@@ -36,7 +36,7 @@ counts(sample(b, c; shots=1024, rng=Xoshiro(42)))
 | [QuKitCore](lib/QuKitCore) | 1-based `Circuit`、参数绑定、常用 1/2 比特门与 `UnitaryGate`、多字 2-bit 位打包 `PauliString`/`PauliSum`、OpenQASM 2/3 子集、轻量门融合与转译（支持目标门集如 `[:rx, :ry, :rz, :cz]`）、后端与拓扑抽象接口 | — |
 | [QuKitAer](lib/QuKitAer) | 无噪声态矢、含噪密度矩阵（退极化/振幅阻尼/相位阻尼/热弛豫/读出混淆）、右正交 MPS 与批量局域旋转条件采样；弱依赖 `CUDA` 扩展（GPU 态矢与 50q MPS 批采样）和 `QuantumClifford` 稳定子扩展 | [噪声与稳定子](docs/noise.md) |
 | [QuKitQuafu](lib/QuKitQuafu) | 纯 Julia（`HTTP.jl` + `JSON3.jl`）Quafu / QuarkStudio `/task/*` 客户端、异步限流批量提交与回收、`ManifestStore` 原子落盘与断点续传、芯片拓扑缓存与节流 | [Quafu 后端说明](docs/quafu.md) |
-| [QuKitAddons](lib/QuKitAddons) | 测量算法（QWC、GC 对易分组与 Clifford 对角化、去随机化、联合 QWC 基与采样分配优化、空闲比特补齐、Pauli/Haar Classical Shadow、跨组测量复用，含 Aer/CUDA 弱依赖快路径）与芯片拓扑选链/GHZ/稳定子基准打分 | [拓扑与基准](docs/topology.md) |
+| [QuKitAddons](lib/QuKitAddons) | 测量算法（QWC、GC 对易分组与 Clifford 对角化、去随机化、联合 QWC 基与采样分配优化、空闲比特补齐、Pauli/Haar Classical Shadow、跨组测量复用，含 Aer/CUDA 弱依赖快路径）、随机测量标定与拓扑不变量（纯 Julia 稠密 `Shadow`、hist-v1 I/O、Robust Hamming 标定核、纯度/$Z_R$/$Z_T$ 与 jackknife SEM、无矩阵流式因式分解 Pauli/哈密顿量估计、`xxz_initial_state`）与芯片拓扑选链/GHZ/稳定子基准打分 | [拓扑与基准](docs/topology.md) |
 
 配套的多体/变分/无矩阵 ED 扩展见独立仓库 [QuantumToolboxAddons.jl](../QuantumToolboxAddons.jl)。
 

@@ -18,3 +18,4 @@ end
 
 include("design.jl")
 include("benchmark.jl")
+include("random_meas.jl")
