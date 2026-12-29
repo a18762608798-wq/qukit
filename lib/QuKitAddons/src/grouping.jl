@@ -186,7 +186,7 @@ function _plan(h,cs,shots,bases,groups=nothing)
             sign,mask = pair
         else
             qwc_commutes(p,bases[j]) || continue
-            sign,mask = 1, only(p.xmask) | only(p.zmask)
+            sign,mask = 1, bitreverse(only(p.xmask) | only(p.zmask)) >>> (64 - h.nqubits)
         end
         push!(hits[j],(i,sign,mask))
         if isnothing(groups) ? iszero(assigned[i]) : i in groups[j]
