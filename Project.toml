@@ -1,0 +1,20 @@
+[workspace]
+projects = ["lib/QuKitCore", "lib/QuKitAer", "lib/QuKitQuafu", "lib/QuKitAddons"]
+
+[deps]
+QuKitCore = "9f38aad5-8c2d-45e2-8114-8ca10766338a"
+QuKitAer = "c125d206-0d26-4115-aec3-85827e19e137"
+QuKitQuafu = "ce1e0405-2939-4443-a03d-dd17320a5d99"
+QuKitAddons = "9cab921e-8d56-4cbd-9d09-bc02496e4c6e"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+
+[sources]
+QuKitCore = {path = "lib/QuKitCore"}
+QuKitAer = {path = "lib/QuKitAer"}
+QuKitQuafu = {path = "lib/QuKitQuafu"}
+QuKitAddons = {path = "lib/QuKitAddons"}
+
+[compat]
+julia = "1.12"

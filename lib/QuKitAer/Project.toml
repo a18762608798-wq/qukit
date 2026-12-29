@@ -1,0 +1,27 @@
+name = "QuKitAer"
+uuid = "c125d206-0d26-4115-aec3-85827e19e137"
+version = "0.1.0"
+
+[deps]
+QuKitCore = "9f38aad5-8c2d-45e2-8114-8ca10766338a"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+
+[weakdeps]
+CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+
+[extensions]
+QuKitAerCUDAExt = "CUDA"
+
+[compat]
+julia = "1.12"
+QuKitCore = "0.1"
+StaticArrays = "1"
+CUDA = "5, 6"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

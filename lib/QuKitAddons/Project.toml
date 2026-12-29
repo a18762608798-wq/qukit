@@ -1,0 +1,16 @@
+name = "QuKitAddons"
+uuid = "9cab921e-8d56-4cbd-9d09-bc02496e4c6e"
+version = "0.1.0"
+
+[deps]
+QuKitCore = "9f38aad5-8c2d-45e2-8114-8ca10766338a"
+
+[compat]
+julia = "1.12"
+QuKitCore = "0.1"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

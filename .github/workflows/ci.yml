@@ -1,0 +1,26 @@
+name: Julia CPU
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      JULIA_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.12'
+      - name: Instantiate workspace
+        run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
+      - name: Test all four packages together
+        run: julia --project=. --check-bounds=yes test/runtests.jl
+      - name: Test package environments in isolation
+        run: julia --project=. -e 'using Pkg; Pkg.test(["QuKitCore","QuKitAer","QuKitQuafu","QuKitAddons"]; allow_reresolve=false)'
+      - name: Run examples
+        run: |
+          julia --project=. examples/bell.jl
+          julia --project=. examples/mps.jl
