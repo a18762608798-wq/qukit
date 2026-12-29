@@ -38,6 +38,29 @@ include("noise.jl")
     add!(c,X(),19)
     add!(c,CX(),19,2)
     @test evolve(AerBackend(),c)[2^17+2] == 1
+
+    # Verify fused 14-qubit statevector (triggers K<=4 gate fusion) matches unfused gate-by-gate evolution
+    cf = Circuit(14)
+    rng_f = Xoshiro(314)
+    for layer in 1:4
+        for q in 1:14
+            add!(cf, RY(rand(rng_f)), q)
+            add!(cf, RZ(rand(rng_f)), q)
+        end
+        for q in (1 + (layer % 2)):2:13
+            add!(cf, CX(), q, q + 1)
+        end
+    end
+    add!(cf, CY(), 13, 2)
+    add!(cf, SWAP(), 14, 1)
+    add!(cf, RZZ(0.41), 11, 5)
+    v_fused = evolve(AerBackend(; method=:statevector, precision=Float64), cf)
+    v_ref = zeros(ComplexF64, 1 << 14)
+    v_ref[1] = 1
+    for op in cf.ops
+        QuKitAer._apply!(v_ref, QuKitAer._gate_args(op, Float64, 14)...)
+    end
+    @test v_fused ≈ v_ref atol=1e-12
 end
 
 @testset "Conditional local measurements" begin

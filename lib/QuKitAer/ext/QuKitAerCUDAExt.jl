@@ -1,7 +1,7 @@
 module QuKitAerCUDAExt
 
 using CUDA
-using QuKitAer: _gate_args, _apply_block!, _trajectory!
+using QuKitAer: SMatrix, _gate_args, _apply_block!, _trajectory!, _fuse_ops
 
 check_device() = CUDA.functional() || throw(ArgumentError("CUDA device unavailable"))
 
@@ -12,12 +12,27 @@ function _gate_kernel!(v,u,masks,len)
 end
 
 function statevector(c,::Type{F}) where F
-    v = CUDA.zeros(Complex{F},1 << c.nqubits)
+    nq = c.nqubits
+    v = CUDA.zeros(Complex{F},1 << nq)
     fill!(view(v,1:1),one(Complex{F}))
-    for op in c.ops
-        u,masks = _gate_args(op,F,c.nqubits)
-        n = length(v) >> length(masks)
-        @cuda threads=256 blocks=cld(n,256) _gate_kernel!(v,u,masks,n)
+    if nq >= 2 && length(c.ops) >= 4
+        for blk in _fuse_ops(c.ops, F, 2)
+            if length(blk.qubits) == 1
+                u = SMatrix{2,2,Complex{F}}(blk.matrix)
+                masks = (1 << (nq - blk.qubits[1]),)
+            else
+                u = SMatrix{4,4,Complex{F}}(blk.matrix)
+                masks = (1 << (nq - blk.qubits[1]), 1 << (nq - blk.qubits[2]))
+            end
+            n = length(v) >> length(masks)
+            @cuda threads=256 blocks=cld(n,256) _gate_kernel!(v,u,masks,n)
+        end
+    else
+        for op in c.ops
+            u,masks = _gate_args(op,F,nq)
+            n = length(v) >> length(masks)
+            @cuda threads=256 blocks=cld(n,256) _gate_kernel!(v,u,masks,n)
+        end
     end
     Array(v)
 end
