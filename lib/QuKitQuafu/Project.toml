@@ -3,14 +3,22 @@ uuid = "ce1e0405-2939-4443-a03d-dd17320a5d99"
 version = "0.1.0"
 
 [deps]
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+HTTP = "cd3eb016-35fb-5094-929b-558a96fad6f3"
+JSON3 = "0f8b85d8-7281-11e9-16c2-39a750bddbf1"
 QuKitCore = "9f38aad5-8c2d-45e2-8114-8ca10766338a"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 
 [compat]
-julia = "1.12"
+HTTP = "1, 2"
+JSON3 = "1"
 QuKitCore = "0.1"
+julia = "1.12"
 
 [extras]
+Sockets = "6462fe0b-24de-5631-8697-dd941f90decc"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test"]
+test = ["Test", "Sockets"]

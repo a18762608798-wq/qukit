@@ -97,7 +97,10 @@ function sample(b::AerBackend, c::Circuit; shots::Integer, rng=Random.default_rn
     mapping = Tuple{Int,Int}[]
     for op in c.ops
         if op.gate isa Measure
-            push!(mapping,(only(op.qubits),op.clbit))
+            q = only(op.qubits)
+            1 <= q <= c.nqubits && 1 <= op.clbit <= c.nclbits ||
+                throw(ArgumentError("invalid measurement operands"))
+            push!(mapping,(q,op.clbit))
         else
             isempty(mapping) || throw(ArgumentError("only terminal measurements supported"))
             push!(prep.ops,op)
@@ -106,19 +109,32 @@ function sample(b::AerBackend, c::Circuit; shots::Integer, rng=Random.default_rn
     nbits = isempty(mapping) ? c.nqubits : c.nclbits
     nbits <= 64 || throw(ArgumentError("at most 64 output bits"))
     state = evolve(b,prep)
-    if state isa RightCanonicalMPS
+    if b.method === :stabilizer
+        qubits = isempty(mapping) ? (1:c.nqubits) : unique(first.(mapping))
+        words = _stabilizer().sample_tableau(state,qubits,shots,rng)
+    elseif state isa RightCanonicalMPS
         zeroset = zeros(1,c.nqubits)
         words = vec(sample_rotated(b,state,zeroset,zeroset;shots,rng))
     else
-        cdf = cumsum(abs2.(ComplexF64.(state)))
+        probabilities = state isa AbstractMatrix ? max.(0.0,real.(diag(state))) : abs2.(ComplexF64.(state))
+        cdf = cumsum(Float64.(probabilities))
         words = [UInt64(searchsortedlast(cdf,rand(rng)*last(cdf))) for _ in 1:shots]
     end
+    if isempty(mapping) && !isnothing(b.noise)
+        mapping = [(q,q) for q in 1:c.nqubits]
+    end
     if !isempty(mapping)
+        readout = isnothing(b.noise) ? fill(nothing,length(mapping)) :
+                  [get(b.noise.local_readout,q,b.noise.readout) for (q,_) in mapping]
         for i in eachindex(words)
             value = zero(UInt64)
-            for (q,bit) in mapping
+            for ((q,bit),error) in zip(mapping,readout)
                 mask = UInt64(1) << (bit-1)
-                value = (value & ~mask) | (((words[i] >> (q-1)) & 1) << (bit-1))
+                outcome = (words[i] >> (q-1)) & 1
+                if !isnothing(error) && rand(rng) < error.flip[outcome+1]
+                    outcome ⊻= 1
+                end
+                value = (value & ~mask) | (outcome << (bit-1))
             end
             words[i] = value
         end

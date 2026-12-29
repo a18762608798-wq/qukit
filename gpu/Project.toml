@@ -1,4 +1,5 @@
 [deps]
+QuKitAddons = "9cab921e-8d56-4cbd-9d09-bc02496e4c6e"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 QuKitCore = "9f38aad5-8c2d-45e2-8114-8ca10766338a"
 QuKitAer = "c125d206-0d26-4115-aec3-85827e19e137"
@@ -7,6 +8,7 @@ LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 
 [sources]
+QuKitAddons = {path = "../lib/QuKitAddons"}
 QuKitCore = {path = "../lib/QuKitCore"}
 QuKitAer = {path = "../lib/QuKitAer"}
 

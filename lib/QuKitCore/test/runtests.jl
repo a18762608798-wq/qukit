@@ -39,3 +39,5 @@ end
 
 include("pauli.jl")
 include("qasm.jl")
+include("qasm3.jl")
+include("transpile.jl")

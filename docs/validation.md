@@ -1,17 +1,37 @@
-# QuKit 第一阶段验证
+# QuKit 全阶段验证报告（Phase 0 – Phase 4）
 
-以下命令均从仓库根目录执行。验证环境为 Julia 1.12.7、CUDA.jl 6.6.0 和 NVIDIA RTX PRO 4000 Blackwell 24 GB。CPU 与 GPU 依赖分别由根目录和 gpu 目录下的 Manifest 锁定。基准使用 4 个 Julia 计算线程和 1 个 BLAS 线程。
+以下命令均从仓库根目录执行。验证环境为 Julia 1.12.7、CUDA.jl 6.6.0 和 NVIDIA RTX PRO 4000 Blackwell 24 GB。CPU、GPU 与稳定子依赖分别由根目录、`gpu/` 和 `stabilizer/` 下的 Manifest 锁定。基准使用 4 个 Julia 计算线程和 1 个 BLAS 线程。
 
-## 工作区与独立包
+## 工作区与独立包（Phase 0 – Phase 4 全量汇总）
 
 ```bash
 export OPENBLAS_NUM_THREADS=1
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. -t 4 --check-bounds=yes test/runtests.jl
 julia --project=. -t 4 -e 'using Pkg; Pkg.test(["QuKitCore","QuKitAer","QuKitQuafu","QuKitAddons"]; allow_reresolve=false)'
+julia --project=stabilizer -t 4 stabilizer/runtests.jl
+julia --project=gpu -t 4 gpu/runtests.jl
 ```
 
-第一组测试在同一进程加载四个包。第二组在隔离的测试环境中检查每个包的依赖。测试涵盖跨 64 位字的 Pauli 串、乘积相位、参数绑定、OpenQASM 解析、非近邻门、右正交性、截断、经典位映射以及任意局域测量基下的三比特联合分布。
+最新回归验收结果：
+
+| 套件 | 通过数 | 覆盖范围 |
+| --- | ---: | --- |
+| Workspace 统一测试（`test/runtests.jl`） | **3,065 / 3,065** | `QuKitCore` (2,257) + `QuKitAer` (161) + `QuKitAddons` (492) + `QuKitQuafu` (155)，验证跨包导出零冲突 |
+| 隔离包测试（`Pkg.test` 逐包） | **4 / 4 包全部通过** | 独立隔离环境校验各包依赖声明与测试完整性 |
+| 稳定子扩展（`stabilizer/runtests.jl`） | **154 / 154** | `QuantumClifford` 扩展、Clifford 识别、读出混淆与 70 比特稳定子电路 |
+| CUDA 扩展（`gpu/runtests.jl`） | **12 / 12** | FP32/FP64 态矢 GPU 演化、50 比特 297 矩 MPS 批采样分布校验与 64 比特 Bell 态 |
+| Qiskit Aer 噪声对照（`test/aer_qiskit.jl`） | **6 / 6** | 退极化/振幅阻尼/相位阻尼/热弛豫/读出混淆密度矩阵对照 Qiskit Aer（`atol=1e-12`） |
+| 10 比特 Qiskit 对照（`test/interop.jl`） | **全通过** | 态矢误差 `7.47e-17`、MPS 误差 `2.65e-16`、OpenQASM 2 误差 `0.0` |
+
+## Phase 2 – Phase 4 专项验证
+
+- **测量与硬件基准（`QuKitAddons`，492 项断言）**：覆盖 `fill_idle_bases`、`derandomize_pauli`、`optimize_joint_qwc`（10q/50q 均严格收敛并显著降低目标函数）、GC 一般对易分组与 Clifford 对角化、Pauli/Local Haar Classical Shadow、跨组测量复用，以及拓扑解析/过滤/链环搜索/GHZ 与稳定子保真度打分。
+- **Quafu 云端后端（`QuKitQuafu`，155 项 mock 断言 + 真机验收）**：
+  - 本地 155 项断言通过 `127.0.0.1` 回环 mock 服务器覆盖 `/task/*` 全协议、瞬态退避、确定性错止损、空 `{}` 探测策略、`ManifestStore` 原子落盘与防重复提交、以及拓扑缓存与节流；
+  - 真机单次验收在 `Shenglian` 芯片提交 2 比特 Bell 态（1,024 shots），返回 `00` 499 次、`11` 416 次（Z 基同位概率 89.36%，全程仅提交一次）。
+- **OpenQASM 3 与轻量转译（`QuKitCore`，103 + 648 项断言）**：验证 OpenQASM 3 子集往返解析，以及单比特 ZYZ/U3 融合、相邻消除与目标门集（如 `[:rx, :ry, :rz, :cz]`）分解的酉等价性。
+- **噪声密度矩阵与稳定子（`QuKitAer` + `QuantumClifford` 扩展）**：通过 `QUKIT_QISKIT_PYTHON=... julia --project=. test/aer_qiskit.jl` 与 Qiskit Aer 精确对照密度矩阵与含噪读出分布。
 
 ## 10 比特对照
 

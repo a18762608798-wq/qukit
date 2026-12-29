@@ -1,18 +1,10 @@
 module QuKitAddons
-using QuKitCore
-export group_qwc
+using QuKitCore, Random
+import QuKitCore: is_dead_qubit, usable_edges, priority_seed
 
-"""Greedy first-fit partition in input order. Each output group contains term indices."""
-function group_qwc(h::PauliSum)
-    groups = Vector{Int}[]
-    for i in eachindex(h.terms)
-        j = findfirst(g -> all(k -> qwc_commutes(h.terms[i],h.terms[k]), g), groups)
-        if isnothing(j)
-            push!(groups,[i])
-        else
-            push!(groups[j],i)
-        end
-    end
-    groups
-end
+include("design.jl")
+include("benchmark.jl")
+include("grouping.jl")
+include("measure.jl")
+include("shadows.jl")
 end

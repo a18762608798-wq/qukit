@@ -3,9 +3,20 @@ uuid = "9cab921e-8d56-4cbd-9d09-bc02496e4c6e"
 version = "0.1.0"
 
 [deps]
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 QuKitCore = "9f38aad5-8c2d-45e2-8114-8ca10766338a"
 
+[weakdeps]
+QuKitAer = "c125d206-0d26-4115-aec3-85827e19e137"
+CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+
+[extensions]
+MeasurementAerExt = "QuKitAer"
+MeasurementCUDAExt = ["CUDA", "QuKitAer"]
+
 [compat]
+QuKitAer = "0.1"
+CUDA = "6"
 julia = "1.12"
 QuKitCore = "0.1"
 

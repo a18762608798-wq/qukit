@@ -6,22 +6,42 @@ using Random
 using StaticArrays: SMatrix, SVector
 import QuKitCore: evolve, sample, estimate
 export AerBackend, evolve, sample, estimate, expectation, sample_rotated
+export NoiseModel, ReadoutError, add_quantum_error!, add_readout_error!,
+       depolarizing_error, amplitude_damping_error, phase_damping_error,
+       thermal_relaxation_error, readout_error
+
+include("noise.jl")
 
 struct AerBackend{F<:AbstractFloat,D} <: AbstractBackend
     method::Symbol
     max_bond_dim::Union{Nothing,Int}
     cutoff::Float64
+    noise::Union{Nothing,NoiseModel}
 end
 
+AerBackend{F,D}(method, max_bond_dim, cutoff) where {F<:AbstractFloat,D} =
+    AerBackend{F,D}(method,max_bond_dim,cutoff,nothing)
+
 function AerBackend(; method=:automatic, device=:cpu, precision=Float64,
-                    max_bond_dim=nothing, cutoff=1e-12)
-    method in (:automatic,:statevector,:matrix_product_state) || throw(ArgumentError("unknown simulation method"))
+                    max_bond_dim=nothing, cutoff=1e-12, noise=nothing)
+    method in (:automatic,:statevector,:matrix_product_state,:density_matrix,:stabilizer) ||
+        throw(ArgumentError("unknown simulation method"))
+    noise isa Union{Nothing,NoiseModel} || throw(ArgumentError("noise must be a NoiseModel"))
+    if !isnothing(noise)
+        method === :automatic && (method = :density_matrix)
+        method in (:density_matrix,:stabilizer) ||
+            throw(ArgumentError("noise requires :density_matrix or :stabilizer"))
+        method === :stabilizer && _has_gate_errors(noise) &&
+            throw(ArgumentError(":stabilizer supports readout errors only"))
+    end
     device in (:cpu,:gpu) || throw(ArgumentError("device must be :cpu or :gpu"))
+    device === :gpu && method in (:density_matrix,:stabilizer) &&
+        throw(ArgumentError("$method requires device=:cpu"))
     precision in (Float32,Float64) || throw(ArgumentError("use Float32 or Float64"))
     max_bond_dim === nothing || (max_bond_dim isa Integer && max_bond_dim > 0) ||
         throw(ArgumentError("max_bond_dim must be positive"))
     cutoff >= 0 && isfinite(cutoff) || throw(ArgumentError("invalid cutoff"))
-    AerBackend{precision,device}(method,max_bond_dim,cutoff)
+    AerBackend{precision,device}(method,max_bond_dim,cutoff,noise)
 end
 
 # Both devices ultimately return a host vector. Reject impossible requests
@@ -36,6 +56,7 @@ end
 function expectation end
 include("mps.jl")
 include("statevector.jl")
+include("density_matrix.jl")
 include("sampling.jl")
 
 function _gpu()
@@ -45,11 +66,24 @@ function _gpu()
     ext
 end
 
+function _stabilizer()
+    ext = Base.get_extension(@__MODULE__,:QuKitAerQuantumCliffordExt)
+    isnothing(ext) && throw(ArgumentError("load QuantumClifford with 'using QuantumClifford' before requesting :stabilizer"))
+    ext
+end
+
 function evolve(b::AerBackend{F,D}, c::Circuit) where {F,D}
     for op in c.ops
         op.gate isa Measure && throw(ArgumentError("evolve requires a circuit without measurements"))
         all(q -> 1 <= q <= c.nqubits, op.qubits) && allunique(op.qubits) ||
             throw(ArgumentError("invalid gate operands"))
+    end
+    if b.method === :density_matrix
+        return _density_matrix(c,F,b.noise)
+    elseif b.method === :stabilizer
+        !isnothing(b.noise) && _has_gate_errors(b.noise) &&
+            throw(ArgumentError(":stabilizer supports readout errors only"))
+        return _stabilizer().evolve_tableau(c)
     end
     mps = b.method === :matrix_product_state || (b.method === :automatic && c.nqubits > 24)
     if mps
