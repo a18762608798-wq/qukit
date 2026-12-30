@@ -66,7 +66,15 @@ function get_purity_hamming(
     is_mitigation::Bool=false,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
+    if is_mitigation && resample_calibration
+        @assert !isnothing(trivial) "is_mitigation=true requires a trivial HistGroup"
+        est, bias, sem = _joint_purity_hamming_stats(group, trivial)
+        val = bias_correct ? (est - bias) : est
+        return is_compute_sem ? (val, sem) : val
+    end
     if is_mitigation
         @assert !isnothing(trivial) "is_mitigation=true requires a trivial HistGroup"
         xs, ys = get_purity_xy(trivial, 1:group.N)
@@ -93,10 +101,13 @@ function get_purity_hamming(
     is_mitigation::Bool=false,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
     group, trivial, _ = import_hist_group(filepath; permuted_order)
     return get_purity_hamming(
         group; trivial, is_mitigation, is_compute_sem, is_show_progress,
+        resample_calibration, bias_correct,
     )
 end
 
@@ -114,7 +125,15 @@ function get_z_r_hamming(
     is_mitigation::Bool=false,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
+    if is_mitigation && resample_calibration
+        @assert !isnothing(trivial) "is_mitigation=true requires a trivial HistGroup"
+        est, bias, sem = _joint_zr_hamming_stats(group, trivial)
+        val = bias_correct ? (est - bias) : est
+        return is_compute_sem ? (val, bias, sem) : val
+    end
     pairs_num = group.N ÷ 2
     odd_order = [2i - 1 for i in 1:pairs_num]
     even_order = [2i for i in 1:pairs_num]
@@ -148,10 +167,12 @@ function get_z_r_hamming(
     end
 
     z_r_est, z_r_loos = _get_z_r_loos_hamming(reflect_ests, odd_ests, even_ests)
-    if is_compute_sem
+    if is_compute_sem || bias_correct
         sem = sqrt((u_num - 1)^2 / u_num * var(z_r_loos))
         z_r_jack = u_num * z_r_est - (u_num - 1) * mean(z_r_loos)
-        return z_r_est, z_r_est - z_r_jack, sem
+        bias = z_r_est - z_r_jack
+        val = bias_correct ? z_r_jack : z_r_est
+        return is_compute_sem ? (val, bias, sem) : val
     end
     return z_r_est
 end
@@ -162,6 +183,8 @@ function get_z_r_hamming(
     is_mitigation::Bool=false,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
     path = String(filepath)
     if isdir(path)
@@ -172,6 +195,7 @@ function get_z_r_hamming(
         for (i, f) in enumerate(files)
             v, _, s = get_z_r_hamming(
                 f; permuted_order, is_mitigation, is_compute_sem=true, is_show_progress,
+                resample_calibration, bias_correct,
             )
             vals[i], sems[i] = v, s
         end
@@ -180,6 +204,7 @@ function get_z_r_hamming(
     group, trivial, _ = import_hist_group(path; permuted_order)
     return get_z_r_hamming(
         group; trivial, is_mitigation, is_compute_sem, is_show_progress,
+        resample_calibration, bias_correct,
     )
 end
 
@@ -258,9 +283,17 @@ function get_z_t_hamming(
     is_mitigation::Bool=false,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
     @assert group1.N == group2.N "qubit counts must match between paired experiments"
     @assert group1.NU == group2.NU "setting counts must match between paired experiments"
+    if is_mitigation && resample_calibration
+        @assert !isnothing(trivial1) && !isnothing(trivial2) "is_mitigation=true requires trivial1 and trivial2"
+        est, bias, sem = _joint_zt_hamming_stats(group1, group2, trivial1, trivial2)
+        val = bias_correct ? (est - bias) : est
+        return is_compute_sem ? (val, bias, sem) : val
+    end
     pairs_num = group1.N ÷ 2
     odd_order = [2i - 1 for i in 1:pairs_num]
     even_order = [2i for i in 1:pairs_num]
@@ -313,10 +346,12 @@ function get_z_t_hamming(
     end
 
     z_t_est, z_t_loos = _get_z_t_loos_hamming(zt_ests, odd_ests, even_ests)
-    if is_compute_sem
+    if is_compute_sem || bias_correct
         sem = sqrt((u_num - 1)^2 / u_num * var(z_t_loos))
         z_t_jack = u_num * z_t_est - (u_num - 1) * mean(z_t_loos)
-        return z_t_est, z_t_est - z_t_jack, sem
+        bias = z_t_est - z_t_jack
+        val = bias_correct ? z_t_jack : z_t_est
+        return is_compute_sem ? (val, bias, sem) : val
     end
     return z_t_est
 end
@@ -328,6 +363,8 @@ function get_z_t_hamming(
     is_mitigation::Bool=false,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
     path1 = String(filepath1)
     if isdir(path1)
@@ -341,6 +378,7 @@ function get_z_t_hamming(
         for (i, (a, b)) in enumerate(zip(files1, files2))
             v, _, s = get_z_t_hamming(
                 a, b; permuted_order, is_mitigation, is_compute_sem=true, is_show_progress,
+                resample_calibration, bias_correct,
             )
             vals[i], sems[i] = v, s
         end
@@ -353,11 +391,13 @@ function get_z_t_hamming(
         return get_z_t_hamming(
             group1, group2;
             trivial1=plain1, trivial2, is_mitigation, is_compute_sem, is_show_progress,
+            resample_calibration, bias_correct,
         )
     end
     group1, group2, _, _, _ = import_hist_pair(path1, filepath2; permuted_order)
     return get_z_t_hamming(
         group1, group2; is_mitigation, is_compute_sem, is_show_progress,
+        resample_calibration, bias_correct,
     )
 end
 
@@ -423,17 +463,27 @@ end
 function get_purity_shadow(
     hgroup::HistGroup,
     G::Union{Nothing,AbstractVector{<:Real}}=nothing;
+    trivial::Union{Nothing,HistGroup}=nothing,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
+    if resample_calibration
+        @assert !isnothing(trivial) "resample_calibration=true requires `trivial::HistGroup`"
+        est, bias, sem = _joint_purity_shadow_stats(hgroup, trivial)
+        val = bias_correct ? (est - bias) : est
+        return is_compute_sem ? (val, sem) : val
+    end
     n_site = hgroup.N
     permuted_G = isnothing(G) ? ones(Float64, n_site) : Float64.(G)
     shadows = get_dense_shadows(hgroup; G=permuted_G)
-    if is_compute_sem
-        purity, _, sem = modified_get_purity_shadow(
+    if is_compute_sem || bias_correct
+        purity, bias, sem = modified_get_purity_shadow(
             shadows; is_compute_sem=true, is_show_progress=is_show_progress,
         )
-        return purity, sem
+        val = bias_correct ? (purity - bias) : purity
+        return is_compute_sem ? (val, sem) : val
     end
     return modified_get_purity_shadow(
         shadows; is_compute_sem=false, is_show_progress=is_show_progress,
@@ -460,11 +510,19 @@ function get_purity_shadow(
     is_mitigation::Bool=false,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
     hgroup, htrivial, _ = import_hist_group(filepath; permuted_order)
     @assert !is_mitigation || !isnothing(htrivial) "is_mitigation=true requires trivial hist in npz"
+    if is_mitigation && resample_calibration
+        return get_purity_shadow(
+            hgroup, nothing; trivial=htrivial, is_compute_sem, is_show_progress,
+            resample_calibration=true, bias_correct,
+        )
+    end
     G = is_mitigation ? modified_get_calibration_vector(htrivial) : nothing
-    return get_purity_shadow(hgroup, G; is_compute_sem, is_show_progress)
+    return get_purity_shadow(hgroup, G; is_compute_sem, is_show_progress, bias_correct)
 end
 
 """
@@ -478,9 +536,18 @@ If `filepath` is a directory, processes sorted `.npz` files and returns `(vals, 
 function get_z_r_shadow(
     hgroup::HistGroup,
     G::Union{Nothing,AbstractVector{<:Real}}=nothing;
+    trivial::Union{Nothing,HistGroup}=nothing,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
+    if resample_calibration
+        @assert !isnothing(trivial) "resample_calibration=true requires `trivial::HistGroup`"
+        (est, bias, sem), _ = _joint_shadow_mbti_stats(hgroup, trivial)
+        val = bias_correct ? (est - bias) : est
+        return is_compute_sem ? (val, bias, sem) : val
+    end
     qubits_num = hgroup.N
     pairs_num = qubits_num ÷ 2
     odd_order = [2i - 1 for i in 1:pairs_num]
@@ -497,10 +564,12 @@ function get_z_r_shadow(
     z_r_est, z_r_loos = _get_z_r_loos_shadow(
         shadows, odd_shadows, even_shadows, adjacent_swap_op, is_show_progress,
     )
-    if is_compute_sem
+    if is_compute_sem || bias_correct
         sem = sqrt((n_ru - 1)^2 / n_ru * var(z_r_loos))
         z_r_jack = n_ru * z_r_est - (n_ru - 1) * mean(z_r_loos)
-        return z_r_est, z_r_est - z_r_jack, sem
+        bias = z_r_est - z_r_jack
+        val = bias_correct ? z_r_jack : z_r_est
+        return is_compute_sem ? (val, bias, sem) : val
     end
     return z_r_est
 end
@@ -525,6 +594,8 @@ function get_z_r_shadow(
     is_mitigation::Bool=false,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
     path = String(filepath)
     if isdir(path)
@@ -535,6 +606,7 @@ function get_z_r_shadow(
         for (i, f) in enumerate(files)
             v, _, s = get_z_r_shadow(
                 f; permuted_order, is_mitigation, is_compute_sem=true, is_show_progress,
+                resample_calibration, bias_correct,
             )
             vals[i], sems[i] = v, s
         end
@@ -542,8 +614,14 @@ function get_z_r_shadow(
     end
     hgroup, htrivial, _ = import_hist_group(path; permuted_order)
     @assert !is_mitigation || !isnothing(htrivial) "is_mitigation=true requires trivial hist in npz"
+    if is_mitigation && resample_calibration
+        return get_z_r_shadow(
+            hgroup, nothing; trivial=htrivial, is_compute_sem, is_show_progress,
+            resample_calibration=true, bias_correct,
+        )
+    end
     G = is_mitigation ? modified_get_calibration_vector(htrivial) : nothing
-    return get_z_r_shadow(hgroup, G; is_compute_sem, is_show_progress)
+    return get_z_r_shadow(hgroup, G; is_compute_sem, is_show_progress, bias_correct)
 end
 
 """
@@ -614,9 +692,18 @@ If `filepath` is a directory, processes sorted `.npz` files and returns `(vals, 
 function get_z_t_shadow(
     hgroup::HistGroup,
     G::Union{Nothing,AbstractVector{<:Real}}=nothing;
+    trivial::Union{Nothing,HistGroup}=nothing,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
+    if resample_calibration
+        @assert !isnothing(trivial) "resample_calibration=true requires `trivial::HistGroup`"
+        _, (est, bias, sem) = _joint_shadow_mbti_stats(hgroup, trivial)
+        val = bias_correct ? (est - bias) : est
+        return is_compute_sem ? (val, bias, sem) : val
+    end
     qubits_num = hgroup.N
     @assert iseven(qubits_num) "bitsnum must be even"
     pairs_num = qubits_num ÷ 2
@@ -634,10 +721,12 @@ function get_z_t_shadow(
     z_t_est, z_t_loos = _get_z_t_loos_shadow(
         shadows, odd_shadows, even_shadows, uT, odd_order, is_show_progress,
     )
-    if is_compute_sem
+    if is_compute_sem || bias_correct
         sem = sqrt((n_ru - 1)^2 / n_ru * var(z_t_loos))
         z_t_jack = n_ru * z_t_est - (n_ru - 1) * mean(z_t_loos)
-        return z_t_est, z_t_est - z_t_jack, sem
+        bias = z_t_est - z_t_jack
+        val = bias_correct ? z_t_jack : z_t_est
+        return is_compute_sem ? (val, bias, sem) : val
     end
     return z_t_est
 end
@@ -662,6 +751,8 @@ function get_z_t_shadow(
     is_mitigation::Bool=false,
     is_compute_sem::Bool=false,
     is_show_progress::Bool=false,
+    resample_calibration::Bool=false,
+    bias_correct::Bool=false,
 )
     path = String(filepath)
     if isdir(path)
@@ -672,6 +763,7 @@ function get_z_t_shadow(
         for (i, f) in enumerate(files)
             v, _, s = get_z_t_shadow(
                 f; permuted_order, is_mitigation, is_compute_sem=true, is_show_progress,
+                resample_calibration, bias_correct,
             )
             vals[i], sems[i] = v, s
         end
@@ -679,6 +771,12 @@ function get_z_t_shadow(
     end
     hgroup, htrivial, _ = import_hist_group(path; permuted_order)
     @assert !is_mitigation || !isnothing(htrivial) "is_mitigation=true requires trivial hist in npz"
+    if is_mitigation && resample_calibration
+        return get_z_t_shadow(
+            hgroup, nothing; trivial=htrivial, is_compute_sem, is_show_progress,
+            resample_calibration=true, bias_correct,
+        )
+    end
     G = is_mitigation ? modified_get_calibration_vector(htrivial) : nothing
-    return get_z_t_shadow(hgroup, G; is_compute_sem, is_show_progress)
+    return get_z_t_shadow(hgroup, G; is_compute_sem, is_show_progress, bias_correct)
 end

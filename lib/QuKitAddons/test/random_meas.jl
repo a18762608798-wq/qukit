@@ -338,6 +338,135 @@ end
     end
 end
 
+@testset "random_meas: joint jackknife (bias correction + calibration resampling)" begin
+    function _rm_drop(h::HistGroup, k::Int)
+        idx = [i for i in 1:h.NU if i != k]
+        return HistGroup(h.measurements[idx], h.settings[idx, :, :, :], h.N, length(idx), h.NM)
+    end
+    function _rm_bf_jk(est, loos)
+        n = length(loos)
+        sem = sqrt((n - 1)^2 / n * var(loos))
+        vj = n * est - (n - 1) * mean(loos)
+        return est, est - vj, sem
+    end
+    # Build well-conditioned product-|0...0⟩ target/reference histograms with realistic noise
+    function _rm_sample_zero_group(rng, N, NU, NM; settings=nothing, p_flip=0.03)
+        if isnothing(settings)
+            settings = Array{ComplexF64}(undef, NU, N, 2, 2)
+            for s in 1:NU, q in 1:N
+                Z = randn(rng, ComplexF64, 2, 2)
+                F = qr(Z)
+                U = Matrix(F.Q)
+                settings[s, q, :, :] = U
+            end
+        end
+        datas = Vector{HistData}(undef, NU)
+        for s in 1:NU
+            counts = Dict{UInt64,Int}()
+            for _ in 1:NM
+                key = UInt64(0)
+                for q in 1:N
+                    p0 = abs2(settings[s, q, 1, 1]) * (1 - p_flip) + abs2(settings[s, q, 2, 1]) * p_flip
+                    bit = rand(rng) < p0 ? 0 : 1
+                    key |= UInt64(bit) << (q - 1)
+                end
+                counts[key] = get(counts, key, 0) + 1
+            end
+            ks = sort!(collect(keys(counts)))
+            vs = [counts[k] for k in ks]
+            datas[s] = HistData(ks, vs, NM, N)
+        end
+        return HistGroup(datas, settings, N, NU, NM)
+    end
+
+    rng = MersenneTwister(2026)
+    NU, NM = 10, 128
+    # Shared-pair settings for Z_R Hamming
+    settings_sh = Array{ComplexF64}(undef, NU, 4, 2, 2)
+    for s in 1:NU, pair in 1:2
+        U = Matrix(qr(randn(rng, ComplexF64, 2, 2)).Q)
+        settings_sh[s, 2pair - 1, :, :] = U
+        settings_sh[s, 2pair, :, :] = U
+    end
+    g_sh = _rm_sample_zero_group(rng, 4, NU, NM; settings=settings_sh, p_flip=0.04)
+    t_sh = _rm_sample_zero_group(rng, 4, NU, NM; settings=settings_sh, p_flip=0.03)
+
+    # 1) Z_R Hamming mitigated: joint_zr_hamming & get_z_r_hamming kwargs vs brute force
+    est_zr = get_z_r_hamming(g_sh; trivial=t_sh, is_mitigation=true, is_compute_sem=false)
+    loos_zr = [get_z_r_hamming(_rm_drop(g_sh, k); trivial=_rm_drop(t_sh, k), is_mitigation=true, is_compute_sem=false) for k in 1:NU]
+    e_bf, b_bf, s_bf = _rm_bf_jk(est_zr, loos_zr)
+    vj, bj, sj = joint_zr_hamming(g_sh, t_sh, true)
+    @test isapprox(vj, e_bf - b_bf; atol=1e-12)
+    @test isapprox(bj, b_bf; atol=1e-12)
+    @test isapprox(sj, s_bf; atol=1e-12)
+    @test get_z_r_hamming(g_sh; trivial=t_sh, is_mitigation=true, is_compute_sem=true, resample_calibration=true, bias_correct=true) == (vj, bj, sj)
+    e_kw, b_kw, s_kw = get_z_r_hamming(g_sh; trivial=t_sh, is_mitigation=true, is_compute_sem=true, resample_calibration=true, bias_correct=false)
+    @test isapprox(e_kw, e_bf; atol=1e-12) && isapprox(b_kw, b_bf; atol=1e-12) && isapprox(s_kw, s_bf; atol=1e-12)
+
+    # Unmitigated bias_correct=true
+    vu, bu, su = get_z_r_hamming(g_sh; is_compute_sem=true, bias_correct=false)
+    vuc, buc, suc = get_z_r_hamming(g_sh; is_compute_sem=true, bias_correct=true)
+    @test isapprox(vuc, vu - bu; atol=1e-13) && isapprox(buc, bu; atol=1e-13) && isapprox(suc, su; atol=1e-13)
+
+    # 2) Purity Hamming mitigated
+    go = reduce_to_subsystem(g_sh, [1, 3])
+    to = reduce_to_subsystem(t_sh, [1, 3])
+    est_ph = get_purity_hamming(go; trivial=to, is_mitigation=true, is_compute_sem=false)
+    loos_ph = [get_purity_hamming(_rm_drop(go, k); trivial=_rm_drop(to, k), is_mitigation=true, is_compute_sem=false) for k in 1:NU]
+    ep_bf, bp_bf, sp_bf = _rm_bf_jk(est_ph, loos_ph)
+    vp, sp = joint_purity_hamming(go; trivial=to, is_mitigation=true)
+    @test isapprox(vp, ep_bf - bp_bf; atol=1e-12) && isapprox(sp, sp_bf; atol=1e-12)
+    @test get_purity_hamming(go; trivial=to, is_mitigation=true, is_compute_sem=true, resample_calibration=true, bias_correct=true) == (vp, sp)
+
+    # 3) Z_T Hamming mitigated
+    g_p1 = _rm_sample_zero_group(rng, 4, NU, NM; settings=settings_sh, p_flip=0.04)
+    g_p2 = _rm_sample_zero_group(rng, 4, NU, NM; settings=settings_sh, p_flip=0.04)
+    t_p1 = _rm_sample_zero_group(rng, 4, NU, NM; settings=settings_sh, p_flip=0.03)
+    t_p2 = _rm_sample_zero_group(rng, 4, NU, NM; settings=settings_sh, p_flip=0.03)
+    est_zt = get_z_t_hamming(g_p1, g_p2; trivial1=t_p1, trivial2=t_p2, is_mitigation=true, is_compute_sem=false)
+    loos_zt = [get_z_t_hamming(_rm_drop(g_p1, k), _rm_drop(g_p2, k); trivial1=_rm_drop(t_p1, k), trivial2=_rm_drop(t_p2, k), is_mitigation=true, is_compute_sem=false) for k in 1:NU]
+    ezt_bf, bzt_bf, szt_bf = _rm_bf_jk(est_zt, loos_zt)
+    vzt, bzt, szt = joint_zt_hamming(g_p1, g_p2; t1=t_p1, t2=t_p2, is_mitigation=true)
+    @test isapprox(vzt, ezt_bf - bzt_bf; atol=1e-12)
+    @test isapprox(bzt, bzt_bf; atol=1e-12)
+    @test isapprox(szt, szt_bf; atol=1e-12)
+    @test get_z_t_hamming(g_p1, g_p2; trivial1=t_p1, trivial2=t_p2, is_mitigation=true, is_compute_sem=true, resample_calibration=true, bias_correct=true) == (vzt, bzt, szt)
+
+    # 4) Shadow purity, Z_R, Z_T mitigated
+    g_in = _rm_sample_zero_group(rng, 4, NU, NM; p_flip=0.04)
+    t_in = _rm_sample_zero_group(rng, 4, NU, NM; settings=g_in.settings, p_flip=0.03)
+    gio = reduce_to_subsystem(g_in, [1, 3])
+    tio = reduce_to_subsystem(t_in, [1, 3])
+    est_ps = get_purity_shadow(gio, modified_get_calibration_vector(tio); is_compute_sem=false)
+    loos_ps = [get_purity_shadow(_rm_drop(gio, k), modified_get_calibration_vector(_rm_drop(tio, k)); is_compute_sem=false) for k in 1:NU]
+    eps_bf, bps_bf, sps_bf = _rm_bf_jk(est_ps, loos_ps)
+    vps, sps = joint_purity_shadow(gio; trivial=tio, is_mitigation=true)
+    @test isapprox(vps, eps_bf - bps_bf; atol=1e-12) && isapprox(sps, sps_bf; atol=1e-12)
+    @test get_purity_shadow(gio; trivial=tio, is_compute_sem=true, resample_calibration=true, bias_correct=true) == (vps, sps)
+
+    Gf = modified_get_calibration_vector(t_in)
+    est_zrs = get_z_r_shadow(g_in, Gf; is_compute_sem=false)
+    est_zts = get_z_t_shadow(g_in, Gf; is_compute_sem=false)
+    loos_zrs = [get_z_r_shadow(_rm_drop(g_in, k), modified_get_calibration_vector(_rm_drop(t_in, k)); is_compute_sem=false) for k in 1:NU]
+    loos_zts = [get_z_t_shadow(_rm_drop(g_in, k), modified_get_calibration_vector(_rm_drop(t_in, k)); is_compute_sem=false) for k in 1:NU]
+    ezrs_bf, bzrs_bf, szrs_bf = _rm_bf_jk(est_zrs, loos_zrs)
+    ezts_bf, bzts_bf, szts_bf = _rm_bf_jk(est_zts, loos_zts)
+    vr, sr, vt, st = joint_shadow_mbti(g_in, t_in, true)
+    @test isapprox(vr, ezrs_bf - bzrs_bf; atol=1e-12) && isapprox(sr, szrs_bf; atol=1e-12)
+    @test isapprox(vt, ezts_bf - bzts_bf; atol=1e-12) && isapprox(st, szts_bf; atol=1e-12)
+    vr_kw, br_kw, sr_kw = get_z_r_shadow(g_in; trivial=t_in, is_compute_sem=true, resample_calibration=true, bias_correct=true)
+    vt_kw, bt_kw, st_kw = get_z_t_shadow(g_in; trivial=t_in, is_compute_sem=true, resample_calibration=true, bias_correct=true)
+    @test isapprox(vr_kw, vr; atol=1e-13) && isapprox(br_kw, bzrs_bf; atol=1e-12) && isapprox(sr_kw, sr; atol=1e-13)
+    @test isapprox(vt_kw, vt; atol=1e-13) && isapprox(bt_kw, bzts_bf; atol=1e-12) && isapprox(st_kw, st; atol=1e-13)
+
+    # 5) Filepath overloads forward resample_calibration & bias_correct
+    mktempdir() do dir
+        f = _rm_write_hist_npz(joinpath(dir, "in.npz"), g_in; trivial=t_in)
+        @test get_z_r_shadow(f; is_mitigation=true, is_compute_sem=true, resample_calibration=true, bias_correct=true) == (vr_kw, br_kw, sr_kw)
+        @test get_z_t_shadow(f; is_mitigation=true, is_compute_sem=true, resample_calibration=true, bias_correct=true) == (vt_kw, bt_kw, st_kw)
+    end
+end
+
 @testset "random_meas: xxz_initial_state" begin
     c_tri = xxz_initial_state(8; pidx=1)
     c_top = xxz_initial_state(8; pidx=-1)
