@@ -5,7 +5,8 @@ using LinearAlgebra
 using Random
 using StaticArrays: SMatrix, SVector
 import QuKitCore: evolve, sample, estimate
-export AerBackend, evolve, sample, estimate, expectation, sample_rotated
+export AerBackend, evolve, sample, estimate, expectation, sample_rotated,
+       expectation_and_gradient, optimize_vqe
 export NoiseModel, ReadoutError, add_quantum_error!, add_readout_error!,
        depolarizing_error, amplitude_damping_error, phase_damping_error,
        thermal_relaxation_error, readout_error
@@ -58,6 +59,7 @@ include("mps.jl")
 include("statevector.jl")
 include("density_matrix.jl")
 include("sampling.jl")
+include("adjoint.jl")
 
 function _gpu()
     ext = Base.get_extension(@__MODULE__, :QuKitAerCUDAExt)

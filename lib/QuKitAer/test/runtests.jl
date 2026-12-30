@@ -1,6 +1,7 @@
 using Test, QuKitCore, QuKitAer, Random
 include("mps.jl")
 include("noise.jl")
+include("adjoint.jl")
 
 @testset "Local backends" begin
     for method in (:statevector,:matrix_product_state), F in (Float32,Float64)
