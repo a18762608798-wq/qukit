@@ -246,7 +246,7 @@ Supports:
   `sin`, `cos`, `tan`, `exp`, `ln`, `sqrt`) evaluated without `eval`
 - Standard gates: `id`, `x`, `y`, `z`, `h`, `s`, `sdg`, `t`, `tdg`, `sx`,
   `rx`, `ry`, `rz`, `p`, `u3`, `u`, `U`, `u2`, `u1`, `cx`, `CX`, `cy`, `cz`,
-  `swap`, `rzz`
+  `swap`, `rxx`, `ryy`, `rzz`
 
 Throws `ArgumentError` on unsupported OpenQASM 3 constructs (e.g., `gate`, `def`,
 `defcal`, `if`, `for`, `while`, `switch`, `barrier`, `reset`, `delay`, `ctrl`,
@@ -460,6 +460,8 @@ Serialize a `Circuit` into OpenQASM 3.0 using `stdgates.inc` declarations
 
 Non-core `stdgates.inc` gates:
 - `U3(theta, phi, lambda)` is emitted as `U(theta, phi, lambda)`
+- `RXX(theta)` is decomposed as `h a; h b; cx a, b; rz(theta) b; cx a, b; h a; h b;` (exact equality)
+- `RYY(theta)` is decomposed as `rx(pi/2) a; rx(pi/2) b; cx a, b; rz(theta) b; cx a, b; rx(-pi/2) a; rx(-pi/2) b;` (exact equality)
 - `RZZ(theta)` is decomposed as `cx a, b; rz(theta) b; cx a, b;` (exact equality)
 
 Throws `ArgumentError` on unsupported gates, invalid indices, or non-finite parameters.
@@ -549,6 +551,24 @@ function to_qasm3(circuit)::String
         elseif g isa SWAP
             q0, q1 = _qasm2_check_qubits_2(qs, nq, "swap")
             push!(lines, "swap q[$q0], q[$q1];")
+        elseif g isa RXX
+            q0, q1 = _qasm2_check_qubits_2(qs, nq, "rxx")
+            theta = _qasm2_fmt_angle(g.theta)
+            push!(lines, "h q[$q0];", "h q[$q1];")
+            push!(lines, "cx q[$q0], q[$q1];")
+            push!(lines, "rz($theta) q[$q1];")
+            push!(lines, "cx q[$q0], q[$q1];")
+            push!(lines, "h q[$q0];", "h q[$q1];")
+        elseif g isa RYY
+            q0, q1 = _qasm2_check_qubits_2(qs, nq, "ryy")
+            theta = _qasm2_fmt_angle(g.theta)
+            hp = _qasm2_fmt_angle(Float64(pi) / 2.0)
+            mhp = _qasm2_fmt_angle(-Float64(pi) / 2.0)
+            push!(lines, "rx($hp) q[$q0];", "rx($hp) q[$q1];")
+            push!(lines, "cx q[$q0], q[$q1];")
+            push!(lines, "rz($theta) q[$q1];")
+            push!(lines, "cx q[$q0], q[$q1];")
+            push!(lines, "rx($mhp) q[$q0];", "rx($mhp) q[$q1];")
         elseif g isa RZZ
             q0, q1 = _qasm2_check_qubits_2(qs, nq, "rzz")
             theta = _qasm2_fmt_angle(g.theta)

@@ -1,5 +1,5 @@
 export AbstractGate, Id, X, Y, Z, H, S, Sdg, T, Tdg, SX, RX, RY, RZ, U3, CX, CY,
-       CZ, SWAP, RZZ, UnitaryGate, Measure, Circuit, Instruction, add!, measure!,
+       CZ, SWAP, RXX, RYY, RZZ, UnitaryGate, Measure, Circuit, Instruction, add!, measure!,
        gate_matrix, Parameter, bind_parameters
 
 abstract type AbstractGate{N} end
@@ -19,7 +19,7 @@ end
 for name in (:CX,:CY,:CZ,:SWAP)
     @eval struct $name <: AbstractGate{2} end
 end
-for (name, n) in ((:RX,1),(:RY,1),(:RZ,1),(:RZZ,2))
+for (name, n) in ((:RX,1),(:RY,1),(:RZ,1),(:RXX,2),(:RYY,2),(:RZZ,2))
     @eval struct $name{A<:Angle} <: AbstractGate{$n}
         theta::A
     end
@@ -80,7 +80,7 @@ end
 _bind(g::AbstractGate, v) = g
 _value(a::Real, v) = a
 _value(a::Parameter,v) = v[a.index]
-for name in (:RX,:RY,:RZ,:RZZ)
+for name in (:RX,:RY,:RZ,:RXX,:RYY,:RZZ)
     @eval _bind(g::$name,v) = $name(_value(g.theta,v))
 end
 _bind(g::U3,v) = U3(_value(g.theta,v),_value(g.phi,v),_value(g.lambda,v))
@@ -123,12 +123,19 @@ function gate_matrix(g::Union{Id,X,Y,Z,H,S,Sdg,T,Tdg,SX,RX,RY,RZ,U3}, ::Type{F})
     a,b = cis(_angle(F,g.phi)),cis(_angle(F,g.lambda))
     M(c,s*a,-s*b,c*a*b)
 end
-function gate_matrix(g::Union{CX,CY,CZ,SWAP,RZZ},::Type{F}) where F<:AbstractFloat
+function gate_matrix(g::Union{CX,CY,CZ,SWAP,RXX,RYY,RZZ},::Type{F}) where F<:AbstractFloat
     M = SMatrix{4,4,Complex{F}}
     g isa CX && return M(1,0,0,0, 0,1,0,0, 0,0,0,1, 0,0,1,0)
     g isa CY && return M(1,0,0,0, 0,1,0,0, 0,0,0,im, 0,0,-im,0)
     g isa CZ && return M(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,-1)
     g isa SWAP && return M(1,0,0,0, 0,0,1,0, 0,1,0,0, 0,0,0,1)
+    if g isa RXX
+        s,c = sincos(_angle(F,g.theta)/2)
+        return M(c,0,0,-im*s, 0,c,-im*s,0, 0,-im*s,c,0, -im*s,0,0,c)
+    elseif g isa RYY
+        s,c = sincos(_angle(F,g.theta)/2)
+        return M(c,0,0,im*s, 0,c,-im*s,0, 0,-im*s,c,0, im*s,0,0,c)
+    end
     g isa RZZ || throw(ArgumentError("unknown gate"))
     a = cis(-_angle(F,g.theta)/2)
     M(a,0,0,0, 0,conj(a),0,0, 0,0,conj(a),0, 0,0,0,a)

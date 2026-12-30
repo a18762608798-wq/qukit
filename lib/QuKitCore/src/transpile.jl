@@ -2,7 +2,7 @@ export transpile
 
 const _TRANSPILE_KNOWN_BASIS = Set{Symbol}([
     :id, :x, :y, :z, :h, :s, :sdg, :t, :tdg, :sx,
-    :rx, :ry, :rz, :u3, :cx, :cy, :cz, :swap, :rzz,
+    :rx, :ry, :rz, :u3, :cx, :cy, :cz, :swap, :rxx, :ryy, :rzz,
 ])
 
 function _wrap_angle(x::Float64)::Float64
@@ -37,6 +37,8 @@ function _gate_symbol(g::AbstractGate)::Union{Symbol, Nothing}
     g isa CY && return :cy
     g isa CZ && return :cz
     g isa SWAP && return :swap
+    g isa RXX && return :rxx
+    g isa RYY && return :ryy
     g isa RZZ && return :rzz
     return nothing
 end
@@ -231,7 +233,7 @@ function _emit_2q_basis!(out::Vector{Instruction}, g::AbstractGate{2}, qs::NTupl
     a, b = qs
     sym = _gate_symbol(g)
     if sym !== nothing && sym in basis
-        if g isa RZZ && _is_zero_angle(g.theta, atol)
+        if g isa Union{RXX, RYY, RZZ} && _is_zero_angle(g.theta, atol)
             return
         end
         push!(out, Instruction(g, (a, b), 0))
@@ -276,6 +278,30 @@ function _emit_2q_basis!(out::Vector{Instruction}, g::AbstractGate{2}, qs::NTupl
         _emit_2q_basis!(out, CX(), (a, b), basis, atol)
         _emit_2q_basis!(out, CX(), (b, a), basis, atol)
         _emit_2q_basis!(out, CX(), (a, b), basis, atol)
+    elseif g isa RXX
+        _is_zero_angle(g.theta, atol) && return
+        if :cx in basis || :cz in basis || :rzz in basis
+            # Exact identity: RY(pi/2)^{⊗2} * RZZ(theta) * RY(-pi/2)^{⊗2} == RXX(theta)
+            _emit_rot_basis!(out, RY(-hp), a, basis, atol)
+            _emit_rot_basis!(out, RY(-hp), b, basis, atol)
+            _emit_2q_basis!(out, RZZ(g.theta), (a, b), basis, atol)
+            _emit_rot_basis!(out, RY(hp), a, basis, atol)
+            _emit_rot_basis!(out, RY(hp), b, basis, atol)
+        else
+            throw(ArgumentError("cannot decompose RXX into basis $basis (requires :rxx, :rzz, :cz, or :cx)"))
+        end
+    elseif g isa RYY
+        _is_zero_angle(g.theta, atol) && return
+        if :cx in basis || :cz in basis || :rzz in basis
+            # Exact identity: RX(-pi/2)^{⊗2} * RZZ(theta) * RX(pi/2)^{⊗2} == RYY(theta)
+            _emit_rot_basis!(out, RX(hp), a, basis, atol)
+            _emit_rot_basis!(out, RX(hp), b, basis, atol)
+            _emit_2q_basis!(out, RZZ(g.theta), (a, b), basis, atol)
+            _emit_rot_basis!(out, RX(-hp), a, basis, atol)
+            _emit_rot_basis!(out, RX(-hp), b, basis, atol)
+        else
+            throw(ArgumentError("cannot decompose RYY into basis $basis (requires :ryy, :rzz, :cz, or :cx)"))
+        end
     elseif g isa RZZ
         _is_zero_angle(g.theta, atol) && return
         if :cx in basis
@@ -358,6 +384,14 @@ function _try_combine_2q(
     if same_set && ((g1 isa CZ && g2 isa CZ) || (g1 isa SWAP && g2 isa SWAP))
         return (:cancel, nothing)
     end
+    if same_set && g1 isa RXX && g2 isa RXX && g1.theta isa Real && g2.theta isa Real
+        t = _wrap_angle(Float64(g1.theta) + Float64(g2.theta))
+        return abs(t) <= atol ? (:cancel, nothing) : (:replace, RXX(t))
+    end
+    if same_set && g1 isa RYY && g2 isa RYY && g1.theta isa Real && g2.theta isa Real
+        t = _wrap_angle(Float64(g1.theta) + Float64(g2.theta))
+        return abs(t) <= atol ? (:cancel, nothing) : (:replace, RYY(t))
+    end
     if same_set && g1 isa RZZ && g2 isa RZZ && g1.theta isa Real && g2.theta isa Real
         t = _wrap_angle(Float64(g1.theta) + Float64(g2.theta))
         return abs(t) <= atol ? (:cancel, nothing) : (:replace, RZZ(t))
@@ -376,7 +410,7 @@ function _cancel_adjacent(ops::Vector{Instruction}, nqubits::Int, atol::Float64)
             continue
         elseif g isa Union{RX, RY, RZ} && _is_zero_angle(g.theta, atol)
             continue
-        elseif g isa RZZ && _is_zero_angle(g.theta, atol)
+        elseif g isa Union{RXX, RYY, RZZ} && _is_zero_angle(g.theta, atol)
             continue
         end
 

@@ -96,6 +96,8 @@ end
 
         two_q_gates = [
             CX(), CY(), CZ(), SWAP(),
+            RXX(0.0), RXX(0.57), RXX(-1.18), RXX(pi),
+            RYY(0.0), RYY(0.49), RYY(-1.31), RYY(pi),
             RZZ(0.0), RZZ(0.63), RZZ(-1.42), RZZ(pi),
         ]
         for g in two_q_gates, (q1, q2) in ((1, 2), (2, 1))
@@ -129,6 +131,10 @@ end
         add!(c, CZ(), 3, 1)
         add!(c, SWAP(), 1, 2)
         add!(c, SWAP(), 2, 1)
+        add!(c, RXX(0.3), 1, 3)
+        add!(c, RXX(-0.3), 3, 1)
+        add!(c, RYY(0.25), 2, 3)
+        add!(c, RYY(-0.25), 3, 2)
         add!(c, RZZ(0.4), 1, 2)
         add!(c, RZZ(-0.4), 2, 1)
         add!(c, RX(0.5), 3)
@@ -160,7 +166,7 @@ end
         add!(c3, RZ(-0.7), 1)
         @test isempty(transpile(c3).ops)
 
-        # RZZ merging across reversed symmetric operand order
+        # RXX, RYY, and RZZ merging across reversed symmetric operand order
         c4 = Circuit(2)
         add!(c4, RZZ(0.3), 1, 2)
         add!(c4, RZZ(0.5), 2, 1)
@@ -168,6 +174,17 @@ end
         @test _tp_in_default_basis(tc4)
         @test _tp_equiv(_tp_eval_unitary(c4), _tp_eval_unitary(tc4))
         @test count(op -> op.gate isa CZ, tc4.ops) == 2
+
+        for (G, b) in ((RXX, [:rx, :ry, :rz, :cz]), (RXX, [:rx, :ry, :rz, :cx]),
+                       (RYY, [:rx, :ry, :rz, :cz]), (RYY, [:rx, :ry, :rz, :cx]))
+            cm = Circuit(2)
+            add!(cm, G(0.3), 1, 2)
+            add!(cm, G(0.5), 2, 1)
+            tcm = transpile(cm; basis = b)
+            @test all(op -> op.gate isa Union{RX, RY, RZ, CZ, CX}, tcm.ops)
+            @test _tp_equiv(_tp_eval_unitary(cm), _tp_eval_unitary(tcm))
+            @test count(op -> op.gate isa Union{CZ, CX}, tcm.ops) == 2
+        end
     end
 
     @testset "Single-qubit gate fusion" begin
@@ -217,6 +234,8 @@ end
         )
         g2_pool = (
             () -> CX(), () -> CY(), () -> CZ(), () -> SWAP(),
+            () -> RXX(2pi * rand(rng) - pi),
+            () -> RYY(2pi * rand(rng) - pi),
             () -> RZZ(2pi * rand(rng) - pi),
         )
 
@@ -300,6 +319,8 @@ end
         cp = Circuit(2; nclbits = 1)
         add!(cp, H(), 1)
         add!(cp, U3(Parameter(1), Parameter(2), 0.3), 1)
+        add!(cp, RXX(Parameter(1)), 1, 2)
+        add!(cp, RYY(Parameter(2)), 2, 1)
         add!(cp, RZZ(Parameter(3)), 1, 2)
         add!(cp, CX(), 2, 1)
         measure!(cp, 2, 1)

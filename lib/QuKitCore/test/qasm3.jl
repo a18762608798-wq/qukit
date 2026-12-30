@@ -150,6 +150,8 @@ end
         add!(c, CY(), 2, 3)
         add!(c, CZ(), 3, 1)
         add!(c, SWAP(), 1, 3)
+        add!(c, RXX(0.41), 1, 3)
+        add!(c, RYY(-0.53), 3, 2)
         add!(c, RZZ(0.64), 2, 1)
         measure!(c, 3, 1)
         measure!(c, 1, 2)
@@ -180,6 +182,17 @@ end
         # Empty circuit
         c_empty = Circuit(0)
         @test from_qasm3(to_qasm3(c_empty)).nqubits == 0
+
+        # Native OpenQASM 3 parsing for rxx / ryy
+        c_xy = from_qasm3("""
+        OPENQASM 3.0;
+        include "stdgates.inc";
+        qubit[2] q;
+        rxx(pi/4) q[1], q[0];
+        ryy(-0.35) q[0], q[1];
+        """)
+        @test c_xy.ops[1].gate isa RXX && c_xy.ops[1].qubits == (2, 1) && isapprox(c_xy.ops[1].gate.theta, pi / 4; atol = 1e-12)
+        @test c_xy.ops[2].gate == RYY(-0.35) && c_xy.ops[2].qubits == (1, 2)
     end
 
     @testset "Rejects unsupported OpenQASM 3 constructs and invalid inputs" begin

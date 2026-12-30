@@ -473,6 +473,12 @@ function _qasm2_build_gate(name::String, has_params::Bool, params::Vector{Float6
     elseif name == "swap"
         require_nparams(0)
         return (SWAP(), 2)
+    elseif name == "rxx"
+        require_nparams(1)
+        return (RXX(params[1]), 2)
+    elseif name == "ryy"
+        require_nparams(1)
+        return (RYY(params[1]), 2)
     elseif name == "rzz"
         require_nparams(1)
         return (RZZ(params[1]), 2)
@@ -495,7 +501,7 @@ Supports:
   `sin`, `cos`, `tan`, `exp`, `ln`, `sqrt`) evaluated without `eval`
 - Standard gates: `id`, `x`, `y`, `z`, `h`, `s`, `sdg`, `t`, `tdg`, `sx`,
   `rx`, `ry`, `rz`, `u3` (and `u`, `U`, `u2`, `u1`), `cx` (and `CX`), `cy`,
-  `cz`, `swap`, `rzz`
+  `cz`, `swap`, `rxx`, `ryy`, `rzz`
 
 Throws `ArgumentError` on unsupported statements, gates, includes, malformed
 syntax, out-of-bounds indices, or unsafe/non-finite expressions.
@@ -688,6 +694,8 @@ Serialize a `Circuit` into OpenQASM 2.0 compatible with `qelib1.inc` and Qiskit'
 Non-core gates are decomposed into standard `qelib1.inc` primitives:
 - `SWAP()` is emitted as three controlled X gates
 - `SX()` is emitted as `sdg; h; sdg;` (equal to `SX` up to global phase `e^(i*pi/4)`)
+- `RXX(theta)` is emitted as `h a; h b; cx a, b; rz(theta) b; cx a, b; h a; h b;` (exact equality)
+- `RYY(theta)` is emitted as `rx(pi/2) a; rx(pi/2) b; cx a, b; rz(theta) b; cx a, b; rx(-pi/2) a; rx(-pi/2) b;` (exact equality)
 - `RZZ(theta)` is emitted as `cx a, b; rz(theta) b; cx a, b;` (exact equality)
 
 Throws `ArgumentError` on unsupported gates, invalid qubit/classical-bit indices,
@@ -781,6 +789,26 @@ function to_qasm2(circuit)::String
         elseif g isa SWAP
             q0, q1 = _qasm2_check_qubits_2(qs, nq, "swap")
             push!(lines, "cx q[$q0], q[$q1];", "cx q[$q1], q[$q0];", "cx q[$q0], q[$q1];")
+        elseif g isa RXX
+            # Exact core qelib1.inc decomposition: h a; h b; cx a,b; rz(theta) b; cx a,b; h a; h b
+            q0, q1 = _qasm2_check_qubits_2(qs, nq, "rxx")
+            theta = _qasm2_fmt_angle(g.theta)
+            push!(lines, "h q[$q0];", "h q[$q1];")
+            push!(lines, "cx q[$q0], q[$q1];")
+            push!(lines, "rz($theta) q[$q1];")
+            push!(lines, "cx q[$q0], q[$q1];")
+            push!(lines, "h q[$q0];", "h q[$q1];")
+        elseif g isa RYY
+            # Exact core qelib1.inc decomposition: rx(pi/2) a,b; cx a,b; rz(theta) b; cx a,b; rx(-pi/2) a,b
+            q0, q1 = _qasm2_check_qubits_2(qs, nq, "ryy")
+            theta = _qasm2_fmt_angle(g.theta)
+            hp = _qasm2_fmt_angle(Float64(pi) / 2.0)
+            mhp = _qasm2_fmt_angle(-Float64(pi) / 2.0)
+            push!(lines, "rx($hp) q[$q0];", "rx($hp) q[$q1];")
+            push!(lines, "cx q[$q0], q[$q1];")
+            push!(lines, "rz($theta) q[$q1];")
+            push!(lines, "cx q[$q0], q[$q1];")
+            push!(lines, "rx($mhp) q[$q0];", "rx($mhp) q[$q1];")
         elseif g isa RZZ
             # Exact core qelib1.inc decomposition: cx a,b; rz(theta) b; cx a,b
             q0, q1 = _qasm2_check_qubits_2(qs, nq, "rzz")

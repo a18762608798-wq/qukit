@@ -45,6 +45,10 @@ function _qasm_test_gate_matrix(g)
             0 0 0 1
             0 0 1 0
         ]
+    elseif g isa RXX
+        return Matrix{ComplexF64}(gate_matrix(g, Float64))
+    elseif g isa RYY
+        return Matrix{ComplexF64}(gate_matrix(g, Float64))
     elseif g isa RZZ
         t = Float64(g.theta) / 2
         return ComplexF64[
@@ -338,6 +342,25 @@ end
         U_rzz_orig = _qasm_test_eval_2q_unitary(c_rzz)
         U_rzz_rt = _qasm_test_eval_2q_unitary(c_rzz_rt)
         @test isapprox(U_rzz_orig, U_rzz_rt; atol = 1e-12)
+
+        # RXX and RYY emission decomposition & native parsing
+        c_rxx = Circuit(2)
+        add!(c_rxx, RXX(0.61), 2, 1)
+        qasm_rxx = to_qasm2(c_rxx)
+        @test !occursin("rxx", qasm_rxx)
+        c_rxx_rt = from_qasm2(qasm_rxx)
+        @test isapprox(_qasm_test_eval_2q_unitary(c_rxx), _qasm_test_eval_2q_unitary(c_rxx_rt); atol = 1e-12)
+        c_rxx_parse = from_qasm2("OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\nrxx(0.61) q[1], q[0];\n")
+        @test c_rxx_parse.ops[1].gate == RXX(0.61) && c_rxx_parse.ops[1].qubits == (2, 1)
+
+        c_ryy = Circuit(2)
+        add!(c_ryy, RYY(-0.47), 1, 2)
+        qasm_ryy = to_qasm2(c_ryy)
+        @test !occursin("ryy", qasm_ryy)
+        c_ryy_rt = from_qasm2(qasm_ryy)
+        @test isapprox(_qasm_test_eval_2q_unitary(c_ryy), _qasm_test_eval_2q_unitary(c_ryy_rt); atol = 1e-12)
+        c_ryy_parse = from_qasm2("OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\nryy(-0.47) q[0], q[1];\n")
+        @test c_ryy_parse.ops[1].gate == RYY(-0.47) && c_ryy_parse.ops[1].qubits == (1, 2)
     end
 
     @testset "Rejection of unsupported and unsafe input" begin
