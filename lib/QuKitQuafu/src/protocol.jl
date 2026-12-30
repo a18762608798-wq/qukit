@@ -49,7 +49,7 @@ Base.@kwdef struct QuafuOptions
     submit_retries::Int = 0
     poll_retries::Int = 8
     verify_retries::Int = 3
-    max_resubmits::Int = 0
+    max_resubmits::Int = 3
     poll_interval::Float64 = 10.0
     poll_timeout::Union{Float64,Nothing} = 24 * 3600.0
     sweep_interval::Float64 = 15.0

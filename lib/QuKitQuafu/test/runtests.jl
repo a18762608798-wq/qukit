@@ -753,4 +753,97 @@ end
             use_query=false, fail_fast=false,
         )
     end
+
+    @testset "default max_resubmits and fail_fast=false immediate retryable resubmit" begin
+        @test QuafuOptions().max_resubmits == 3
+
+        mktempdir() do dir
+            mpath = joinpath(dir, "batch_live_resubmit.json")
+            next_tid = Ref(100)
+            resub_keys = Tuple{String,Int64}[]
+            tr = function (method, url, headers, body, opts)
+                if occursin("/task/run/", url)
+                    tid = (next_tid[] += 1)
+                    return (status=200, body=string(tid))
+                elseif occursin("/task/cancel/", url) || occursin("/task/delete/", url)
+                    return (status=200, body="{}")
+                elseif endswith(url, "/task/result/1")
+                    return (status=200, body=JSON3.write(Dict("error" => "Transpiler: Qiskit error!")))
+                elseif endswith(url, "/task/result/101")
+                    return (status=200, body=JSON3.write(Dict("count" => Dict("01" => 1024))))
+                elseif endswith(url, "/task/result/2")
+                    return (status=200, body=JSON3.write(Dict("error" => "Invalid QASM syntax")))
+                elseif endswith(url, "/task/result/3")
+                    return (status=200, body=JSON3.write(Dict("error" => "Transpiler: Qiskit error!")))
+                elseif endswith(url, "/task/result/4")
+                    return (status=200, body=JSON3.write(Dict("count" => Dict("10" => 1024))))
+                end
+                (status=200, body="{}")
+            end
+
+            b = QuafuBackend(; token="t", base_url="http://mock",
+                             options=fast_opts(; max_resubmits=2),
+                             manifest_path=mpath, transport=tr)
+            qhash = QuKitQuafu.qasm_digest("OPENQASM 2.0;")
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "ret_ok", 1, qhash, 1024)
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "det_fail", 2, qhash, 1024)
+            # Simulate a task that already exhausted 2 prior resubmits across restarts
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "ret_exhausted", 30, qhash, 1024)
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "ret_exhausted", 31, qhash, 1024)
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "ret_exhausted", 3, qhash, 1024)
+            QuKitQuafu.manifest_record_submitted!(b.manifest, "normal_ok", 4, qhash, 1024)
+
+            failures = Dict{String,Exception}()
+            got = collect_tasks(
+                b,
+                [
+                    (key="ret_ok", tid=1, qasm="OPENQASM 2.0;", shots=1024),
+                    (key="det_fail", tid=2, qasm="OPENQASM 2.0;", shots=1024),
+                    (key="ret_exhausted", tid=3, qasm="OPENQASM 2.0;", shots=1024),
+                    (key="normal_ok", tid=4, qasm="OPENQASM 2.0;", shots=1024),
+                ];
+                use_query=false,
+                fail_fast=false,
+                on_resubmit=(k, t) -> push!(resub_keys, (k, t)),
+                failures=failures,
+            )
+
+            @test resub_keys == [("ret_ok", 101)]
+            @test got == Dict("ret_ok" => Dict("01" => 1024), "normal_ok" => Dict("10" => 1024))
+            @test Set(keys(failures)) == Set(["det_fail", "ret_exhausted"])
+            @test failures["det_fail"] isa QuafuDeterministicError
+            @test failures["ret_exhausted"] isa QuafuTaskError
+
+            saved = load_manifest(mpath)["tasks"]
+            @test saved["ret_ok"]["status"] == "done"
+            @test saved["ret_ok"]["history"] == [1, 101]
+            @test saved["det_fail"]["status"] == "failed"
+            @test saved["det_fail"]["deterministic"] == true
+            @test saved["ret_exhausted"]["status"] == "failed"
+            @test saved["ret_exhausted"]["deterministic"] == false
+        end
+
+        # Explicit per-item `resubmits` enforces retry cap even without ManifestStore
+        run_calls = Ref(0)
+        tr_cap = function (method, url, headers, body, opts)
+            if occursin("/task/run/", url)
+                run_calls[] += 1
+                return (status=200, body="201")
+            elseif occursin("/task/result/5", url)
+                return (status=200, body=JSON3.write(Dict("error" => "Transpiler: Qiskit error!")))
+            end
+            (status=200, body="{}")
+        end
+        b_cap = QuafuBackend(; token="t", base_url="http://mock",
+                             options=fast_opts(; max_resubmits=2), transport=tr_cap)
+        failures_cap = Dict{String,Exception}()
+        got_cap = collect_tasks(
+            b_cap,
+            [(key="capped", tid=5, qasm="OPENQASM 2.0;", shots=1024, resubmits=2)];
+            use_query=false, fail_fast=false, failures=failures_cap,
+        )
+        @test run_calls[] == 0
+        @test isempty(got_cap)
+        @test failures_cap["capped"] isa QuafuTaskError
+    end
 end

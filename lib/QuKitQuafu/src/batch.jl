@@ -41,7 +41,7 @@ end
     collect_tasks(b::QuafuBackend, items; sweep_interval=b.options.sweep_interval,
                   query_limit=b.options.query_limit, use_query=true,
                   manifest=b.manifest, fail_fast=true,
-                  on_failed=nothing, failures=nothing) -> Dict{String,Dict{String,Int}}
+                  on_resubmit=nothing, on_failed=nothing, failures=nothing) -> Dict{String,Dict{String,Int}}
 
 Batch-collect submitted Quafu tasks without head-of-line blocking:
 - Queries `Submitted,Running` active task IDs per chip (when `use_query=true`) and only
@@ -51,7 +51,8 @@ Batch-collect submitted Quafu tasks without head-of-line blocking:
 - Wraps only individual HTTP calls with `b.poll_sem` / `b.submit_sem`.
 - Probes `/task/status/{tid}` every `empty_status_check_every` consecutive empty `{}`
   responses and resubmits only when status is confirmed terminal.
-- Runs resubmits in background `@async` tasks so other completed tasks collect immediately.
+- Runs resubmits in background `@async` tasks so other completed tasks collect immediately
+  and retryable failures re-enter the queue without waiting for the rest of the batch.
 - When `fail_fast=true` (default), fails fast on `QuafuDeterministicError`, exhausted
   `max_resubmits`, or `poll_timeout`.
 - When `fail_fast=false`, isolates per-task failures (`QuafuDeterministicError`,
@@ -67,6 +68,7 @@ Each element of `items` may be a `NamedTuple` or `AbstractDict` with keys:
 - `qasm` (optional, required for resubmit)
 - `shots` (optional, required for resubmit)
 - `name` (optional, defaults to `key`)
+- `resubmits` (optional): prior resubmit count (defaults to `max(0, length(history) - 1)` from `manifest` if present, else `0`)
 - `on_done` (optional): `cb(key, counts)`
 - `on_resubmit` (optional): `cb(key, new_tid)`
 - `on_failed` (optional): `cb(key, err)`
@@ -77,6 +79,7 @@ function collect_tasks(b::QuafuBackend, items;
                        use_query::Bool=true,
                        manifest::Union{ManifestStore,Nothing}=b.manifest,
                        fail_fast::Bool=true,
+                       on_resubmit=nothing,
                        on_failed=nothing,
                        failures::Union{Dict{String,Exception},Nothing}=nothing)
     isempty(items) && return Dict{String,Dict{String,Int}}()
@@ -91,12 +94,29 @@ function collect_tasks(b::QuafuBackend, items;
         shots = Int(getval(:shots, 0))
         name = String(getval(:name, key))
         on_done = getval(:on_done, nothing)
-        on_resubmit = getval(:on_resubmit, nothing)
+        item_on_resubmit = getval(:on_resubmit, nothing)
         item_on_failed = getval(:on_failed, nothing)
         qhash = isempty(qasm) ? "" : qasm_digest(qasm)
+        tried_tids = Int64[tid]
+        init_resubmits = getval(:resubmits, nothing)
+        prior_resubmits = if init_resubmits !== nothing
+            max(0, Int(init_resubmits))
+        elseif manifest !== nothing
+            ent = manifest_entry(manifest, key)
+            hist = ent === nothing ? Any[] : get(ent, "history", Any[])
+            if hist isa AbstractVector && !isempty(hist)
+                tried_tids = Int64[Int64(x) for x in hist]
+                tid in tried_tids || push!(tried_tids, tid)
+                max(0, length(tried_tids) - 1)
+            else
+                0
+            end
+        else
+            0
+        end
         states[key] = _CollectState(
             key, tid, chip, qasm, qhash, shots, name,
-            Int64[tid], 0, 0, now_t, false, on_done, on_resubmit, item_on_failed,
+            tried_tids, prior_resubmits, 0, now_t, false, on_done, item_on_resubmit, item_on_failed,
         )
     end
 
@@ -195,6 +215,9 @@ function collect_tasks(b::QuafuBackend, items;
                 end
                 if st.on_resubmit !== nothing
                     st.on_resubmit(st.key, new_tid)
+                end
+                if on_resubmit !== nothing
+                    on_resubmit(st.key, new_tid)
                 end
             catch e
                 if e isa Exception
