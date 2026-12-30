@@ -846,4 +846,85 @@ end
         @test isempty(got_cap)
         @test failures_cap["capped"] isa QuafuTaskError
     end
+
+    @testset "ManifestStore cross-process flock locking" begin
+        mktempdir() do dir
+            mpath = joinpath(dir, "manifest.json")
+            meta = manifest_meta(; name="flock_test", chip="ScQ-P10", base_url="http://mock",
+                                 options=QuafuOptions())
+            store = ManifestStore(mpath, meta)
+            @test store.file_lock === true
+            @test store.lock_path == mpath * ".lock"
+
+            # Reentrant nested locking on the same store must not deadlock
+            nested_ok = with_manifest_lock(store) do
+                with_manifest_lock(store; blocking=false) do
+                    @test store.flock_depth == 2
+                    true
+                end
+            end
+            @test nested_ok
+            @test store.flock_depth == 0
+            @test store.flock_io === nothing
+
+            # Lock is released even when body throws
+            @test_throws ErrorException with_manifest_lock(store) do
+                error("boom")
+            end
+            @test store.flock_depth == 0
+            @test store.flock_io === nothing
+
+            # Non-blocking contention rejected across distinct handles / processes
+            if Sys.isunix()
+                with_manifest_lock(store.lock_path) do
+                    @test_throws QuafuManifestError with_manifest_lock(store.lock_path; blocking=false) do
+                        nothing
+                    end
+                    @test_throws QuafuManifestError with_manifest_lock(store; blocking=false) do
+                        nothing
+                    end
+                end
+
+                # True cross-process contention check via spawned Julia subprocess
+                proj = normpath(joinpath(@__DIR__, ".."))
+                script = """
+                using QuKitQuafu
+                try
+                    with_manifest_lock(ARGS[1]; blocking=false) do
+                        exit(0)
+                    end
+                catch e
+                    e isa QuafuManifestError && exit(42)
+                    rethrow()
+                end
+                """
+                cmd = `$(Base.julia_cmd()) --project=$proj --startup-file=no -e $script $(store.lock_path)`
+                with_manifest_lock(store) do
+                    proc = run(ignorestatus(cmd))
+                    @test proc.exitcode == 42
+                end
+                # After release, subprocess acquires lock cleanly
+                proc_ok = run(ignorestatus(cmd))
+                @test proc_ok.exitcode == 0
+            end
+
+            # Normal persistence works with file_lock=true and file_lock=false
+            qh = qasm_digest("OPENQASM 2.0;")
+            r = QuKitQuafu.manifest_begin_submit!(store, "k1", qh, 1024)
+            @test r.action == :submit
+            QuKitQuafu.manifest_record_submitted!(store, "k1", 12345, qh, 1024)
+            QuKitQuafu.manifest_record_done!(store, "k1", Dict("01" => 1024))
+            loaded = load_manifest(mpath)
+            @test loaded["tasks"]["k1"]["status"] == "done"
+            @test loaded["tasks"]["k1"]["tid"] == 12345
+
+            mpath2 = joinpath(dir, "manifest_nolock.json")
+            store_nolock = ManifestStore(mpath2, meta; file_lock=false)
+            @test store_nolock.file_lock === false
+            with_manifest_lock(store_nolock) do
+                QuKitQuafu.manifest_record_done!(store_nolock, "k2", Dict("10" => 512))
+            end
+            @test load_manifest(mpath2)["tasks"]["k2"]["counts"] == Dict("10" => 512)
+        end
+    end
 end

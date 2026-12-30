@@ -25,6 +25,7 @@ export quafu_qasm,
        # Manifest persistence & recovery
        ManifestStore, load_manifest, atomic_save_manifest, backup_incompatible,
        manifest_meta, is_manifest_compatible, manifest_entry, pending_tids,
+       with_manifest_lock,
        # Protocol helpers
        DEFAULT_BASE_URL, RETRYABLE_SUBMIT_KEYWORDS, DETERMINISTIC_ERROR_KEYWORDS,
        TERMINAL_TASK_STATUSES, TRANSIENT_HTTP_STATUSES,

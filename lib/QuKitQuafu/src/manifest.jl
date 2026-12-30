@@ -70,15 +70,71 @@ function is_manifest_compatible(manifest, meta::AbstractDict)::Bool
     manifest["meta"] == meta && manifest["tasks"] isa AbstractDict
 end
 
-"""
-    ManifestStore(path, meta; on_mismatch=:error)
+const _FLOCK_EX = Cint(2)
+const _FLOCK_NB = Cint(4)
+const _FLOCK_UN = Cint(8)
 
-Thread-safe persistent manifest storing submitted `tid`s, retry histories, QASM hashes,
-and collected `counts` so interrupted runs recover without duplicate submission.
+function _flock_acquire(lock_path::AbstractString; blocking::Bool=true)::Union{IOStream,Nothing}
+    Sys.isunix() || return nothing
+    dir = dirname(abspath(lock_path))
+    mkpath(dir)
+    io = open(lock_path, "a+")
+    try
+        op = blocking ? _FLOCK_EX : (_FLOCK_EX | _FLOCK_NB)
+        ret = ccall(:flock, Cint, (RawFD, Cint), fd(io), op)
+        if ret != 0
+            err = Libc.errno()
+            close(io)
+            if !blocking && (err == Libc.EAGAIN || err == (Sys.isapple() ? Cint(35) : Cint(11)))
+                throw(QuafuManifestError("manifest lock busy: $lock_path"))
+            end
+            throw(QuafuManifestError("failed to acquire manifest lock $lock_path (errno=$err: $(Libc.strerror(err)))"))
+        end
+        return io
+    catch
+        isopen(io) && close(io)
+        rethrow()
+    end
+end
+
+function _flock_release!(io::Union{IOStream,Nothing})
+    io === nothing && return nothing
+    try
+        ccall(:flock, Cint, (RawFD, Cint), fd(io), _FLOCK_UN)
+    finally
+        isopen(io) && close(io)
+    end
+    return nothing
+end
+
+"""
+    with_manifest_lock(f, path::AbstractString; blocking=true)
+
+Execute `f()` while holding an advisory cross-process `flock` on `path`.
+On non-Unix platforms this is a no-op fallback. Always releases the lock in `finally`.
+"""
+function with_manifest_lock(f::Function, lock_path::AbstractString; blocking::Bool=true)
+    io = _flock_acquire(lock_path; blocking=blocking)
+    try
+        return f()
+    finally
+        _flock_release!(io)
+    end
+end
+
+"""
+    ManifestStore(path, meta; on_mismatch=:error, file_lock=true)
+
+Thread-safe and cross-process-safe persistent manifest storing submitted `tid`s,
+retry histories, QASM hashes, and collected `counts` so interrupted runs recover
+without duplicate submission.
 
 `on_mismatch` controls behavior when an existing manifest has incompatible `meta`:
 - `:error` (default): throw `QuafuManifestError`
 - `:backup`: rename the old manifest to a timestamped `.bak_*.json` file and start fresh
+
+When `file_lock=true` (default), disk initialization and mutations acquire a sidecar
+advisory `flock` (`\$(path).lock`) on Unix/Linux systems (no-op on non-Unix).
 """
 mutable struct ManifestStore
     path::String
@@ -86,31 +142,71 @@ mutable struct ManifestStore
     data::Dict{String,Any}
     lock::ReentrantLock
     backup_path::Union{String,Nothing}
+    file_lock::Bool
+    lock_path::String
+    flock_depth::Int
+    flock_io::Union{IOStream,Nothing}
 end
 
-function ManifestStore(path::AbstractString, meta::AbstractDict; on_mismatch::Symbol=:error)
+function ManifestStore(path::AbstractString, meta::AbstractDict;
+                       on_mismatch::Symbol=:error, file_lock::Bool=true)
     on_mismatch in (:error, :backup) ||
         throw(ArgumentError("on_mismatch must be :error or :backup"))
     meta_plain = _json_to_plain(meta)::Dict{String,Any}
-    existing = load_manifest(path)
-    backup_path = nothing
-    if existing === nothing
-        data = Dict{String,Any}(
-            "meta" => meta_plain,
-            "tasks" => Dict{String,Any}(),
-        )
-    elseif is_manifest_compatible(existing, meta_plain)
-        data = existing
-    elseif on_mismatch === :backup
-        backup_path = backup_incompatible(path)
-        data = Dict{String,Any}(
-            "meta" => meta_plain,
-            "tasks" => Dict{String,Any}(),
-        )
-    else
-        throw(QuafuManifestError("manifest meta mismatch at $path; pass on_mismatch=:backup or use a new manifest path"))
+    lock_path = String(path) * ".lock"
+    init_fn = function ()
+        existing = load_manifest(path)
+        backup_path = nothing
+        if existing === nothing
+            data = Dict{String,Any}(
+                "meta" => meta_plain,
+                "tasks" => Dict{String,Any}(),
+            )
+        elseif is_manifest_compatible(existing, meta_plain)
+            data = existing
+        elseif on_mismatch === :backup
+            backup_path = backup_incompatible(path)
+            data = Dict{String,Any}(
+                "meta" => meta_plain,
+                "tasks" => Dict{String,Any}(),
+            )
+        else
+            throw(QuafuManifestError("manifest meta mismatch at $path; pass on_mismatch=:backup or use a new manifest path"))
+        end
+        return (data, backup_path)
     end
-    ManifestStore(String(path), meta_plain, data, ReentrantLock(), backup_path)
+    data, backup_path = file_lock ? with_manifest_lock(init_fn, lock_path) : init_fn()
+    ManifestStore(String(path), meta_plain, data, ReentrantLock(), backup_path,
+                  file_lock, lock_path, 0, nothing)
+end
+
+"""
+    with_manifest_lock(f, store::ManifestStore; blocking=true)
+
+Execute `f()` while holding `store.lock` and, if `store.file_lock` is enabled,
+the sidecar advisory `flock` on `store.lock_path`. Reentrant within the same
+task/store instance (nested calls never deadlock).
+"""
+function with_manifest_lock(f::Function, store::ManifestStore; blocking::Bool=true)
+    lock(store.lock) do
+        if !store.file_lock || !Sys.isunix()
+            return f()
+        end
+        if store.flock_depth == 0
+            store.flock_io = _flock_acquire(store.lock_path; blocking=blocking)
+        end
+        store.flock_depth += 1
+        try
+            return f()
+        finally
+            store.flock_depth -= 1
+            if store.flock_depth == 0
+                io = store.flock_io
+                store.flock_io = nothing
+                _flock_release!(io)
+            end
+        end
+    end
 end
 
 function _manifest_now_str()
@@ -153,7 +249,7 @@ Atomically inspect and reserve a task before calling `POST /task/run/`:
 """
 function manifest_begin_submit!(store::ManifestStore, task_key::AbstractString,
                                 qasm_hash::AbstractString, shots::Integer)
-    lock(store.lock) do
+    with_manifest_lock(store) do
         tasks = store.data["tasks"]
         if haskey(tasks, task_key)
             entry = tasks[task_key]
@@ -190,7 +286,7 @@ end
 function manifest_record_submitted!(store::ManifestStore, task_key::AbstractString,
                                     tid::Integer, qasm_hash::AbstractString, shots::Integer)
     tid64 = Int64(tid)
-    lock(store.lock) do
+    with_manifest_lock(store) do
         tasks = store.data["tasks"]
         if haskey(tasks, task_key)
             entry = tasks[task_key]
@@ -224,7 +320,7 @@ end
 """Record a definite failed submission (e.g. rejected/no tid created) so it may be retried later."""
 function manifest_record_submit_failed!(store::ManifestStore, task_key::AbstractString, err_msg::AbstractString;
                                         ambiguous::Bool=false)
-    lock(store.lock) do
+    with_manifest_lock(store) do
         tasks = store.data["tasks"]
         haskey(tasks, task_key) || return nothing
         entry = tasks[task_key]
@@ -242,7 +338,7 @@ end
 function manifest_record_done!(store::ManifestStore, task_key::AbstractString,
                                counts::AbstractDict)
     norm = _normalize_counts(counts)
-    lock(store.lock) do
+    with_manifest_lock(store) do
         tasks = store.data["tasks"]
         entry = get!(tasks, String(task_key)) do
             Dict{String,Any}(
@@ -264,7 +360,7 @@ end
 """Record a terminal collection failure without overwriting an already-done entry."""
 function manifest_record_failed!(store::ManifestStore, task_key::AbstractString,
                                  err_msg::AbstractString; deterministic::Bool=false)
-    lock(store.lock) do
+    with_manifest_lock(store) do
         tasks = store.data["tasks"]
         entry = get!(tasks, String(task_key)) do
             Dict{String,Any}(
