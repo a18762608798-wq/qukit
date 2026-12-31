@@ -439,10 +439,7 @@ Methods:
 - `:parameter_shift`: exact `(E(θ + π/2) - E(θ - π/2)) / 2` over gate occurrences
 
 Devices:
-- `:auto` (default): uses GPU when `CUDA` is loaded and functional and the circuit
-  meets the positive-gain threshold (`nqubits >= 14` for `:adjoint`, `nqubits >= 12`
-  for `:parameter_shift`, and non-empty `c.ops`); otherwise falls back to `:cpu`
-- `:cpu`: always runs on CPU
+- `:auto` (default) and `:cpu`: run on CPU even when CUDA is loaded
 - `:gpu`: requires `using CUDA` and functional GPU; keeps `|ψ⟩` and `|λ⟩` resident on GPU
 """
 function expectation_and_gradient(
@@ -465,8 +462,7 @@ function expectation_and_gradient(
     _validate_grad_circuit(c, length(pvec))
     _check_dense_size(c.nqubits, precision)
 
-    min_qubits = method === :adjoint ? _GPU_ADJOINT_MIN_QUBITS : _GPU_PSHIFT_MIN_QUBITS
-    ext = _resolve_device(device, c.nqubits >= min_qubits && !isempty(c.ops))
+    ext = _resolve_device(device)
     if !isnothing(ext)
         return method === :adjoint ?
             ext.adjoint_gradient(c, obs, pvec, precision, init_state) :
@@ -594,8 +590,8 @@ Pure-Julia two-pass L-BFGS VQE optimizer using `expectation_and_gradient`.
 If the first pass stops unconverged, resets the L-BFGS curvature history and runs
 one fresh-memory second pass from the best parameters found. Re-evaluates energy
 and gradient at the returned `theta` so `(theta, energy, grad_norm)` are strictly
-consistent. `device` accepts `:auto` (default), `:cpu`, or `:gpu` and is forwarded
-to `expectation_and_gradient`.
+consistent. `device` is forwarded to `expectation_and_gradient`. The default
+`:auto` and `:cpu` run on CPU. Use `:gpu` to request CUDA explicitly.
 """
 function optimize_vqe(
     c::Circuit,

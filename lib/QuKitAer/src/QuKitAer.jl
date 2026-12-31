@@ -23,6 +23,12 @@ end
 AerBackend{F,D}(method, max_bond_dim, cutoff) where {F<:AbstractFloat,D} =
     AerBackend{F,D}(method,max_bond_dim,cutoff,nothing)
 
+"""
+    AerBackend(; method=:automatic, device=:auto, precision=Float64, kwargs...)
+
+Create a local simulator. The default `:auto` and `:cpu` use the CPU even when
+CUDA is loaded. Use `device=:gpu` to enable CUDA for supported operations.
+"""
 function AerBackend(; method=:automatic, device=:auto, precision=Float64,
                     max_bond_dim=nothing, cutoff=1e-12, noise=nothing)
     method in (:automatic,:statevector,:matrix_product_state,:density_matrix,:stabilizer) ||
@@ -63,17 +69,6 @@ include("density_matrix.jl")
 include("sampling.jl")
 include("adjoint.jl")
 
-# Positive-gain thresholds for device=:auto (steady-state CPU vs GPU including
-# host<->device copies and kernel launches; Julia 1.12, -t 4, RTX PRO 4000 Blackwell):
-#   statevector:     crossover ~12-13q; >=14q wins 1.4x-6.8x (up to 26x F32@21q)
-#   sample_rotated:  crossover ~128 traj; >=512 traj wins 3.2x-8.1x (up to 88x)
-#   adjoint:         crossover ~12-13q; >=14q wins 2.5x-9.6x
-#   parameter_shift: crossover ~10-11q; >=12q wins 2.2x-11.7x
-const _GPU_STATEVECTOR_MIN_QUBITS = 14
-const _GPU_SAMPLE_MIN_TRAJECTORIES = 512
-const _GPU_ADJOINT_MIN_QUBITS = 14
-const _GPU_PSHIFT_MIN_QUBITS = 12
-
 function _gpu()
     ext = Base.get_extension(@__MODULE__, :QuKitAerCUDAExt)
     isnothing(ext) && throw(ArgumentError("load CUDA with 'using CUDA' before requesting :gpu"))
@@ -81,17 +76,10 @@ function _gpu()
     ext
 end
 
-function _gpu_if_functional()
-    ext = Base.get_extension(@__MODULE__, :QuKitAerCUDAExt)
-    !isnothing(ext) && ext.is_functional() ? ext : nothing
-end
-
-function _resolve_device(device::Symbol, worth_gpu::Bool)
-    device === :cpu && return nothing
+function _resolve_device(device::Symbol)
+    device in (:auto, :cpu) && return nothing
     device === :gpu && return _gpu()
-    device === :auto || throw(ArgumentError("device must be :auto, :cpu, or :gpu, got :$device"))
-    worth_gpu || return nothing
-    return _gpu_if_functional()
+    throw(ArgumentError("device must be :auto, :cpu, or :gpu, got :$device"))
 end
 
 function _stabilizer()
@@ -119,7 +107,7 @@ function evolve(b::AerBackend{F,D}, c::Circuit) where {F,D}
         return mps_from_circuit(c; precision=F, max_bond_dim=b.max_bond_dim, cutoff=b.cutoff)
     end
     _check_dense_size(c.nqubits, F)
-    ext = _resolve_device(D, c.nqubits >= _GPU_STATEVECTOR_MIN_QUBITS && !isempty(c.ops))
+    ext = _resolve_device(D)
     isnothing(ext) ? _statevector(c,F) : ext.statevector(c,F)
 end
 

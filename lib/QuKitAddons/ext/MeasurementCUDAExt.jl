@@ -2,7 +2,6 @@ module MeasurementCUDAExt
 using CUDA
 using QuKitAddons: _shadow_value
 
-is_functional() = CUDA.functional()
 check_device() = CUDA.functional() || throw(ArgumentError("CUDA device unavailable"))
 
 function _reduce!(out,d,w,codes,masks)

@@ -25,17 +25,12 @@ end
     w = rand(rng, UInt64(0):UInt64(3), 512, 1)
     batch = ShadowBatch(d, w)
     h_small = PauliSum(["XI", "IZ", "ZZ"], [0.5, -0.3, 0.8])
-    r_auto = shadow_estimate(batch, h_small; details=true)
     r_cpu = shadow_estimate(batch, h_small; device=:cpu, details=true)
-    @test r_auto.terms ≈ r_cpu.terms atol=1e-12
-    @test r_auto.value ≈ r_cpu.value atol=1e-12
+    @test shadow_estimate(batch, h_small; details=true) == r_cpu
+    @test shadow_estimate(batch, h_small; device=:auto, details=true) == r_cpu
     @test_throws ArgumentError shadow_estimate(batch, h_small; device=:bogus)
-    # Above threshold (512 * 400 = 204_800 >= 200_000)
-    h_big = PauliSum(fill("ZZ", 400), fill(0.01, 400))
-    @test shadow_estimate(batch, h_big) ≈ shadow_estimate(batch, h_big; device=:cpu) atol=1e-12
     if isnothing(Base.get_extension(QuKitAddons, :MeasurementCUDAExt))
         @test_throws ArgumentError shadow_estimate(batch, h_small; device=:gpu)
-        @test_throws ArgumentError shadow_estimate(batch, h_big; device=:gpu)
     end
 end
 
