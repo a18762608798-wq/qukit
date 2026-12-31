@@ -8,6 +8,7 @@ using QuKitAer: SMatrix, _gate_args, _apply_block!, _trajectory!, _fuse_ops, _in
                 _prepare_pauli_sum_data, _check_hermitian_matrix, _collect_occurrences,
                 _PAU_GEN_X, _PAU_GEN_Y, _PAU_GEN_Z, _PAU_GEN_XX, _PAU_GEN_YY
 
+is_functional() = CUDA.functional()
 check_device() = CUDA.functional() || throw(ArgumentError("CUDA device unavailable"))
 
 function _gate_kernel!(v,u,masks,len)

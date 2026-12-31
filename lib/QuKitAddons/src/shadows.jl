@@ -91,14 +91,37 @@ end
     f * (size(w,2)-2odds)/size(w,2)
 end
 
+# Positive-gain thresholds for shadow_estimate device=:auto (steady-state CPU vs
+# GPU including host<->device copies; Julia 1.12, -t 4, RTX PRO 4000 Blackwell):
+# crossover ~50k (n_samples * n_terms); >=200k with >=256 bases and >=16 terms
+# wins 2.2x-23.5x across n=12..24 and shots=1..16.
+const _GPU_SHADOW_MIN_WORK = 200_000
+const _GPU_SHADOW_MIN_SAMPLES = 256
+const _GPU_SHADOW_MIN_TERMS = 16
+
+function _resolve_device(device::Symbol, n_samples::Int, n_terms::Int)
+    device === :cpu && return nothing
+    if device === :gpu
+        ext = Base.get_extension(@__MODULE__, :MeasurementCUDAExt)
+        isnothing(ext) && throw(ArgumentError("load CUDA with 'using CUDA' before requesting :gpu"))
+        ext.check_device()
+        return ext
+    end
+    device === :auto || throw(ArgumentError("device must be :auto, :cpu, or :gpu, got :$device"))
+    (n_samples >= _GPU_SHADOW_MIN_SAMPLES &&
+     n_terms >= _GPU_SHADOW_MIN_TERMS &&
+     Int64(n_samples) * Int64(n_terms) >= _GPU_SHADOW_MIN_WORK) || return nothing
+    ext = Base.get_extension(@__MODULE__, :MeasurementCUDAExt)
+    !isnothing(ext) && ext.is_functional() ? ext : nothing
+end
+
 function _shadow_terms(batch,h,G,device)
+    device in (:auto,:cpu,:gpu) || throw(ArgumentError("device must be :auto, :cpu, or :gpu, got :$device"))
     codes,masks,factors = _shadow_codes(h,batch,G)
-    if device===:gpu
-        ext = Base.get_extension(@__MODULE__,:MeasurementCUDAExt)
-        isnothing(ext) && throw(ArgumentError("load CUDA and QuKitAer for GPU estimation"))
+    ext = _resolve_device(device, size(batch.words,1), length(h))
+    if !isnothing(ext)
         return ext.reduce_terms(batch,codes,masks) .* factors
     end
-    device===:cpu || throw(ArgumentError("unknown device"))
     d = reshape(batch.directions,size(batch.words,1),:)
     terms = zeros(length(h))
     Threads.@threads for j in eachindex(terms)
@@ -111,7 +134,20 @@ function _shadow_terms(batch,h,G,device)
     terms
 end
 
-function shadow_estimate(batch::ShadowBatch,h::PauliSum; G=ones(h.nqubits),device=:cpu,details=false)
+"""
+    shadow_estimate(batch::ShadowBatch, h::PauliSum; G=ones(h.nqubits),
+                    device::Symbol=:auto, details=false)
+
+Estimate Pauli term expectations and total value `⟨h⟩` from a `ShadowBatch`.
+
+`device` accepts:
+- `:auto` (default): uses GPU when `CUDA` is loaded and functional and the batch
+  meets the positive-gain threshold (`n_samples >= 256`, `n_terms >= 16`, and
+  `n_samples * n_terms >= 200_000`); otherwise falls back to `:cpu`
+- `:cpu`: always runs on CPU
+- `:gpu`: requires `using CUDA` and functional GPU (`MeasurementCUDAExt`)
+"""
+function shadow_estimate(batch::ShadowBatch,h::PauliSum; G=ones(h.nqubits),device::Symbol=:auto,details=false)
     terms = _shadow_terms(batch,h,G,device)
     value = sum(terms .* h.coeffs)
     details ? (;terms,value) : value

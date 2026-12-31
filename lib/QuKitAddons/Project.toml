@@ -15,7 +15,7 @@ CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 
 [extensions]
 MeasurementAerExt = "QuKitAer"
-MeasurementCUDAExt = ["CUDA", "QuKitAer"]
+MeasurementCUDAExt = "CUDA"
 
 [compat]
 CUDA = "6"

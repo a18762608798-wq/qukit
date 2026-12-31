@@ -45,7 +45,8 @@ counts(sample(b, c; shots=1024, rng=Xoshiro(42)))
 - **索引与位序**：比特、经典位、参数槽统一采用 **1-based** 编号，全栈采用物理**正序（大端序 / big-endian）**：比特 1 为最高位（最左端），对应 Pauli 字符串最左端、张量积最左因子 `kron(op_1, ..., op_n)` 与 `counts` 字符串最左位（`PauliString("XI")[1] == 'X'`）；仅在 OpenQASM 边界将 `qubit q` 映射为 `q[q-1]`，在 `QuKitQuafu` 收回云端 counts 时自动把 Quafu 小端序反转为正序。双比特门 `CX()` 第一操作数为控制位，矩阵按正序 `op_1 ⊗ op_2` 排列。
 - **参数化与转译**：`add!(c, RY(Parameter(1)), 1)` 声明参数，`bind_parameters(c, vals)` 返回绑定后的新电路；`transpile(c; basis_gates=..., ...)` 执行单比特 ZYZ/U3 融合、相邻消除与门集分解。
 - **采样宽度**：单次比特串采样打包进 `UInt64`（1–64 比特）；`PauliString`/`PauliSum` 与 `estimate` 支持跨多字 `>64` 比特。
-- **模拟器选择**：`AerBackend()` 默认 CPU、`Float64`；`:automatic` 在含噪时自动选择 `:density_matrix`，无噪且 `n ≤ 24` 选 `:statevector`，其余选 `:matrix_product_state`。加载 `CUDA` 后可选 `device=:gpu`，加载 `QuantumClifford` 后可选 `method=:stabilizer`。
+- **模拟器选择**：`AerBackend()` 默认 `device=:auto`、`Float64`；`:automatic` 在含噪时自动选择 `:density_matrix`，无噪且 `n ≤ 24` 选 `:statevector`，其余选 `:matrix_product_state`。`device=:auto` 在 `:density_matrix` / `:stabilizer` 或未加载/不可用 `CUDA` 时自动回退 `:cpu`；加载且可用 `CUDA` 后仅在达到正收益阈值时走 `:gpu`（态矢与 `:adjoint` 梯度 `n ≥ 14`，`:parameter_shift` 梯度 `n ≥ 12`，`sample_rotated` 轨迹数 `B × shots ≥ 512`，`QuKitAddons.shadow_estimate` 需 `n_samples ≥ 256`、`n_terms ≥ 16` 且 `n_samples × n_terms ≥ 200_000`）。显式 `device=:gpu` 强制走 GPU，显式 `device=:cpu` 强制走 CPU。加载 `QuantumClifford` 后可选 `method=:stabilizer`。
+- **扩展触发**：`QuKitAerCUDAExt` 仅依赖 `CUDA`；`QuKitAddons` 的 `MeasurementCUDAExt` 仅依赖 `CUDA`（无需同时加载 `QuKitAer`）。
 
 ## 50 比特 MPS 批量采样与多环境验证
 

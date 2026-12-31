@@ -77,15 +77,16 @@ function sample_rotated(b::AerBackend{F,D}, m::RightCanonicalMPS,
     out = Matrix{UInt64}(undef,size(th,1),shots)
     # Bound workspace independently of the total shot count.
     batch = max(1,min(131072, (64<<20) ÷ (3size(a,1)*sizeof(Complex{F}))))
-    gpu = D === :gpu ? _gpu().prepare(a,th,ph) : nothing
+    ext = _resolve_device(D, length(out) >= _GPU_SAMPLE_MIN_TRAJECTORIES)
+    gpu = isnothing(ext) ? nothing : ext.prepare(a,th,ph)
     for start in 1:batch:length(out)
         stop = min(start+batch-1,length(out))
         uniforms = rand(rng,F,stop-start+1,n)
         chunk = view(out,start:stop)
-        if D === :cpu
+        if isnothing(ext)
             _cpu_sample!(chunk,a,th,ph,uniforms,start-1)
         else
-            _gpu().sample_chunk!(chunk,gpu,uniforms,start-1)
+            ext.sample_chunk!(chunk,gpu,uniforms,start-1)
         end
     end
     out

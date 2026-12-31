@@ -421,7 +421,7 @@ end
 """
     expectation_and_gradient(c::Circuit, obs, params;
                              method::Symbol=:adjoint,
-                             device::Symbol=:cpu,
+                             device::Symbol=:auto,
                              precision::Type{<:AbstractFloat}=Float64,
                              init_state=nothing) -> (energy::Float64, grad::Vector{Float64})
 
@@ -439,22 +439,25 @@ Methods:
 - `:parameter_shift`: exact `(E(θ + π/2) - E(θ - π/2)) / 2` over gate occurrences
 
 Devices:
-- `:cpu` (default)
-- `:gpu` (requires `using CUDA`; keeps `|ψ⟩` and `|λ⟩` resident on GPU)
+- `:auto` (default): uses GPU when `CUDA` is loaded and functional and the circuit
+  meets the positive-gain threshold (`nqubits >= 14` for `:adjoint`, `nqubits >= 12`
+  for `:parameter_shift`, and non-empty `c.ops`); otherwise falls back to `:cpu`
+- `:cpu`: always runs on CPU
+- `:gpu`: requires `using CUDA` and functional GPU; keeps `|ψ⟩` and `|λ⟩` resident on GPU
 """
 function expectation_and_gradient(
     c::Circuit,
     obs::Union{PauliString,PauliSum,AbstractMatrix{<:Number}},
     params::AbstractVector{<:Real};
     method::Symbol=:adjoint,
-    device::Symbol=:cpu,
+    device::Symbol=:auto,
     precision::Type{<:AbstractFloat}=Float64,
     init_state::Union{Nothing,AbstractVector{<:Number}}=nothing,
 )::Tuple{Float64,Vector{Float64}}
     method in (:adjoint, :parameter_shift) ||
         throw(ArgumentError("method must be :adjoint or :parameter_shift, got :$method"))
-    device in (:cpu, :gpu) ||
-        throw(ArgumentError("device must be :cpu or :gpu, got :$device"))
+    device in (:auto, :cpu, :gpu) ||
+        throw(ArgumentError("device must be :auto, :cpu, or :gpu, got :$device"))
     precision in (Float32, Float64) ||
         throw(ArgumentError("precision must be Float32 or Float64"))
     pvec = Float64.(params)
@@ -462,8 +465,9 @@ function expectation_and_gradient(
     _validate_grad_circuit(c, length(pvec))
     _check_dense_size(c.nqubits, precision)
 
-    if device === :gpu
-        ext = _gpu()
+    min_qubits = method === :adjoint ? _GPU_ADJOINT_MIN_QUBITS : _GPU_PSHIFT_MIN_QUBITS
+    ext = _resolve_device(device, c.nqubits >= min_qubits && !isempty(c.ops))
+    if !isnothing(ext)
         return method === :adjoint ?
             ext.adjoint_gradient(c, obs, pvec, precision, init_state) :
             ext.parameter_shift_gradient(c, obs, pvec, precision, init_state)
@@ -576,7 +580,7 @@ end
 """
     optimize_vqe(c::Circuit, obs, theta0;
                  method::Symbol=:adjoint,
-                 device::Symbol=:cpu,
+                 device::Symbol=:auto,
                  precision::Type{<:AbstractFloat}=Float64,
                  init_state=nothing,
                  max_iters::Int=200,
@@ -590,14 +594,15 @@ Pure-Julia two-pass L-BFGS VQE optimizer using `expectation_and_gradient`.
 If the first pass stops unconverged, resets the L-BFGS curvature history and runs
 one fresh-memory second pass from the best parameters found. Re-evaluates energy
 and gradient at the returned `theta` so `(theta, energy, grad_norm)` are strictly
-consistent.
+consistent. `device` accepts `:auto` (default), `:cpu`, or `:gpu` and is forwarded
+to `expectation_and_gradient`.
 """
 function optimize_vqe(
     c::Circuit,
     obs::Union{PauliString,PauliSum,AbstractMatrix{<:Number}},
     theta0::AbstractVector{<:Real};
     method::Symbol=:adjoint,
-    device::Symbol=:cpu,
+    device::Symbol=:auto,
     precision::Type{<:AbstractFloat}=Float64,
     init_state::Union{Nothing,AbstractVector{<:Number}}=nothing,
     max_iters::Int=200,

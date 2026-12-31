@@ -27,11 +27,20 @@ include("adjoint.jl")
         @test_throws ArgumentError evolve(b,d)
         @test_throws ArgumentError sample(b,c;shots=0)
     end
+    @test AerBackend() isa AerBackend{Float64,:auto}
+    @test AerBackend(method=:density_matrix) isa AerBackend{Float64,:cpu}
+    @test AerBackend(method=:stabilizer) isa AerBackend{Float64,:cpu}
+    @test AerBackend(noise=NoiseModel()) isa AerBackend{Float64,:cpu}
     @test_throws ArgumentError AerBackend(method=:bad)
     @test_throws ArgumentError AerBackend(precision=Int)
     @test_throws ArgumentError AerBackend(device=:bad)
     if isnothing(Base.get_extension(QuKitAer,:QuKitAerCUDAExt))
         @test_throws ArgumentError evolve(AerBackend(device=:gpu),Circuit(2))
+        @test_throws ArgumentError evolve(AerBackend(device=:gpu),Circuit(14))
+        @test length(evolve(AerBackend(),Circuit(14))) == 1 << 14
+        m_small = mps_from_circuit(Circuit(2))
+        @test_throws ArgumentError sample_rotated(AerBackend(device=:gpu),m_small,zeros(1,2),zeros(1,2);shots=1)
+        @test size(sample_rotated(AerBackend(),m_small,zeros(1,2),zeros(1,2);shots=600)) == (1,600)
     end
     @test_throws ArgumentError evolve(AerBackend(method=:statevector), Circuit(60))
     @test_throws ArgumentError mps_to_statevector(mps_from_circuit(Circuit(60)))

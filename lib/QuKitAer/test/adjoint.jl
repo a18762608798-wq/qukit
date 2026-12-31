@@ -98,6 +98,22 @@
     @test_throws ArgumentError expectation_and_gradient(cm, PauliString("ZI"), [0.2])
     @test_throws ArgumentError expectation_and_gradient(c, h, params; method=:bogus)
     @test_throws ArgumentError expectation_and_gradient(c, h, params; device=:bogus)
+    @test_throws ArgumentError optimize_vqe(c, h, params; device=:bogus)
+    e_auto, g_auto = expectation_and_gradient(c, h, params)
+    @test e_auto ≈ e_adj atol=1e-12
+    @test g_auto ≈ g_adj atol=1e-12
+    if isnothing(Base.get_extension(QuKitAer, :QuKitAerCUDAExt))
+        @test_throws ArgumentError expectation_and_gradient(c, h, params; device=:gpu)
+        @test_throws ArgumentError expectation_and_gradient(Circuit(14), PauliString("Z" * "I"^13), Float64[]; device=:gpu)
+        @test_throws ArgumentError optimize_vqe(c, h, params; device=:gpu)
+        # Above threshold in CPU-only env still smoothly falls back to CPU
+        c14 = Circuit(14)
+        add!(c14, RY(Parameter(1)), 1)
+        e14_auto, g14_auto = expectation_and_gradient(c14, PauliString("Z" * "I"^13), [0.3])
+        e14_cpu, g14_cpu = expectation_and_gradient(c14, PauliString("Z" * "I"^13), [0.3]; device=:cpu)
+        @test e14_auto ≈ e14_cpu atol=1e-12
+        @test g14_auto ≈ g14_cpu atol=1e-12
+    end
     @test_throws BoundsError expectation_and_gradient(c, h, params[1:3])
     @test_throws ArgumentError expectation_and_gradient(c, PauliSum(4, ["ZZII"], [1.0 + 0.5im]), params)
     @test_throws ArgumentError expectation_and_gradient(Circuit(1), [1.0 1.0; 0.0 1.0], Float64[])

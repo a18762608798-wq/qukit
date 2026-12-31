@@ -81,6 +81,9 @@ using LinearAlgebra: Diagonal, tr, ishermitian
     @test_throws ArgumentError add_quantum_error!(NoiseModel(),depolarizing_error(0.2),CX)
     @test_throws ArgumentError add_quantum_error!(NoiseModel(),depolarizing_error(0.2,2),CX,1,1)
     @test_throws ArgumentError AerBackend(method=:density_matrix,device=:gpu)
+    @test_throws ArgumentError AerBackend(method=:stabilizer,device=:gpu)
+    @test AerBackend(method=:density_matrix,device=:auto) isa AerBackend{Float64,:cpu}
+    @test AerBackend(method=:stabilizer,device=:auto) isa AerBackend{Float64,:cpu}
     @test_throws ArgumentError AerBackend(method=:statevector,noise=NoiseModel())
     @test_throws ArgumentError evolve(AerBackend(method=:density_matrix),Circuit(32))
     if isnothing(Base.get_extension(QuKitAer,:QuKitAerQuantumCliffordExt))

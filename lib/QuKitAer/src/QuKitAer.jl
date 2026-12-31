@@ -23,7 +23,7 @@ end
 AerBackend{F,D}(method, max_bond_dim, cutoff) where {F<:AbstractFloat,D} =
     AerBackend{F,D}(method,max_bond_dim,cutoff,nothing)
 
-function AerBackend(; method=:automatic, device=:cpu, precision=Float64,
+function AerBackend(; method=:automatic, device=:auto, precision=Float64,
                     max_bond_dim=nothing, cutoff=1e-12, noise=nothing)
     method in (:automatic,:statevector,:matrix_product_state,:density_matrix,:stabilizer) ||
         throw(ArgumentError("unknown simulation method"))
@@ -35,9 +35,11 @@ function AerBackend(; method=:automatic, device=:cpu, precision=Float64,
         method === :stabilizer && _has_gate_errors(noise) &&
             throw(ArgumentError(":stabilizer supports readout errors only"))
     end
-    device in (:cpu,:gpu) || throw(ArgumentError("device must be :cpu or :gpu"))
-    device === :gpu && method in (:density_matrix,:stabilizer) &&
-        throw(ArgumentError("$method requires device=:cpu"))
+    device in (:auto,:cpu,:gpu) || throw(ArgumentError("device must be :auto, :cpu, or :gpu, got :$device"))
+    if method in (:density_matrix,:stabilizer)
+        device === :gpu && throw(ArgumentError("$method requires device=:cpu"))
+        device = :cpu
+    end
     precision in (Float32,Float64) || throw(ArgumentError("use Float32 or Float64"))
     max_bond_dim === nothing || (max_bond_dim isa Integer && max_bond_dim > 0) ||
         throw(ArgumentError("max_bond_dim must be positive"))
@@ -61,11 +63,35 @@ include("density_matrix.jl")
 include("sampling.jl")
 include("adjoint.jl")
 
+# Positive-gain thresholds for device=:auto (steady-state CPU vs GPU including
+# host<->device copies and kernel launches; Julia 1.12, -t 4, RTX PRO 4000 Blackwell):
+#   statevector:     crossover ~12-13q; >=14q wins 1.4x-6.8x (up to 26x F32@21q)
+#   sample_rotated:  crossover ~128 traj; >=512 traj wins 3.2x-8.1x (up to 88x)
+#   adjoint:         crossover ~12-13q; >=14q wins 2.5x-9.6x
+#   parameter_shift: crossover ~10-11q; >=12q wins 2.2x-11.7x
+const _GPU_STATEVECTOR_MIN_QUBITS = 14
+const _GPU_SAMPLE_MIN_TRAJECTORIES = 512
+const _GPU_ADJOINT_MIN_QUBITS = 14
+const _GPU_PSHIFT_MIN_QUBITS = 12
+
 function _gpu()
     ext = Base.get_extension(@__MODULE__, :QuKitAerCUDAExt)
     isnothing(ext) && throw(ArgumentError("load CUDA with 'using CUDA' before requesting :gpu"))
     ext.check_device()
     ext
+end
+
+function _gpu_if_functional()
+    ext = Base.get_extension(@__MODULE__, :QuKitAerCUDAExt)
+    !isnothing(ext) && ext.is_functional() ? ext : nothing
+end
+
+function _resolve_device(device::Symbol, worth_gpu::Bool)
+    device === :cpu && return nothing
+    device === :gpu && return _gpu()
+    device === :auto || throw(ArgumentError("device must be :auto, :cpu, or :gpu, got :$device"))
+    worth_gpu || return nothing
+    return _gpu_if_functional()
 end
 
 function _stabilizer()
@@ -93,7 +119,8 @@ function evolve(b::AerBackend{F,D}, c::Circuit) where {F,D}
         return mps_from_circuit(c; precision=F, max_bond_dim=b.max_bond_dim, cutoff=b.cutoff)
     end
     _check_dense_size(c.nqubits, F)
-    D === :gpu ? _gpu().statevector(c,F) : _statevector(c,F)
+    ext = _resolve_device(D, c.nqubits >= _GPU_STATEVECTOR_MIN_QUBITS && !isempty(c.ops))
+    isnothing(ext) ? _statevector(c,F) : ext.statevector(c,F)
 end
 
 function estimate(b::AerBackend, c::Circuit, p::Union{PauliString,PauliSum})
