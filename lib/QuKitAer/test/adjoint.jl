@@ -106,11 +106,14 @@
         @test_throws ArgumentError expectation_and_gradient(c, h, params; device=:gpu)
         @test_throws ArgumentError expectation_and_gradient(Circuit(14), PauliString("Z" * "I"^13), Float64[]; device=:gpu)
         @test_throws ArgumentError optimize_vqe(c, h, params; device=:gpu)
-        # Above threshold in CPU-only env still smoothly falls back to CPU
+        # Larger circuits use the same CPU path for both default and explicit :auto.
         c14 = Circuit(14)
         add!(c14, RY(Parameter(1)), 1)
         e14_auto, g14_auto = expectation_and_gradient(c14, PauliString("Z" * "I"^13), [0.3])
         e14_cpu, g14_cpu = expectation_and_gradient(c14, PauliString("Z" * "I"^13), [0.3]; device=:cpu)
+        e14_explicit, g14_explicit = expectation_and_gradient(c14, PauliString("Z" * "I"^13), [0.3]; device=:auto)
+        @test e14_explicit == e14_cpu
+        @test g14_explicit == g14_cpu
         @test e14_auto ≈ e14_cpu atol=1e-12
         @test g14_auto ≈ g14_cpu atol=1e-12
     end
